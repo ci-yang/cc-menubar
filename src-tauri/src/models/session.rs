@@ -5,6 +5,9 @@ use serde::Deserialize;
 /// Each line in `~/.claude/projects/{project-id}/{session-id}.jsonl`
 /// is one record. We only care about `assistant` type records
 /// that contain token usage metadata.
+///
+/// The `timestamp` field may be a Unix ms number or an ISO 8601 string
+/// depending on Claude Code version.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionRecord {
@@ -12,8 +15,8 @@ pub struct SessionRecord {
     #[serde(rename = "type")]
     pub record_type: String,
 
-    /// Unix timestamp in milliseconds.
-    #[serde(default)]
+    /// Unix timestamp in milliseconds (parsed from either number or ISO 8601 string).
+    #[serde(default, deserialize_with = "deserialize_flexible_timestamp")]
     pub timestamp: u64,
 
     /// UUID of the session this record belongs to.
@@ -54,12 +57,53 @@ pub struct TokenUsage {
     pub cache_creation_input_tokens: u64,
 }
 
+/// Custom deserializer that handles timestamp as either:
+/// - A u64 (Unix milliseconds): `1759331102535`
+/// - An ISO 8601 string: `"2026-02-04T13:03:26.624Z"`
+fn deserialize_flexible_timestamp<'de, D>(deserializer: D) -> Result<u64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::de;
+
+    struct TimestampVisitor;
+
+    impl<'de> de::Visitor<'de> for TimestampVisitor {
+        type Value = u64;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a unix timestamp (number) or ISO 8601 string")
+        }
+
+        fn visit_u64<E: de::Error>(self, v: u64) -> Result<u64, E> {
+            Ok(v)
+        }
+
+        fn visit_i64<E: de::Error>(self, v: i64) -> Result<u64, E> {
+            Ok(v as u64)
+        }
+
+        fn visit_f64<E: de::Error>(self, v: f64) -> Result<u64, E> {
+            Ok(v as u64)
+        }
+
+        fn visit_str<E: de::Error>(self, v: &str) -> Result<u64, E> {
+            // Try ISO 8601 / RFC 3339 format
+            chrono::DateTime::parse_from_rfc3339(v)
+                .map(|dt| dt.timestamp_millis() as u64)
+                .map_err(|_| de::Error::custom(format!("invalid timestamp string: {v}")))
+        }
+    }
+
+    deserializer.deserialize_any(TimestampVisitor)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn deserialize_assistant_record() {
+    fn deserialize_assistant_record_numeric_timestamp() {
         let json = r#"{
             "type": "assistant",
             "timestamp": 1759331102535,
@@ -88,6 +132,51 @@ mod tests {
         assert_eq!(usage.output_tokens, 2);
         assert_eq!(usage.cache_read_input_tokens, 18465);
         assert_eq!(usage.cache_creation_input_tokens, 21588);
+    }
+
+    #[test]
+    fn deserialize_assistant_record_iso_string_timestamp() {
+        let json = r#"{
+            "type": "assistant",
+            "timestamp": "2026-02-04T13:03:26.624Z",
+            "sessionId": "abc-123",
+            "message": {
+                "model": "claude-opus-4-5-20251101",
+                "usage": {
+                    "input_tokens": 3,
+                    "output_tokens": 10,
+                    "cache_read_input_tokens": 0,
+                    "cache_creation_input_tokens": 47086
+                }
+            }
+        }"#;
+
+        let record: SessionRecord = serde_json::from_str(json).expect("parse failed");
+        assert_eq!(record.record_type, "assistant");
+        // 2026-02-04T13:03:26.624Z → unix ms
+        assert!(record.timestamp > 1_700_000_000_000);
+        assert_eq!(record.session_id.as_deref(), Some("abc-123"));
+
+        let msg = record.message.expect("message missing");
+        assert_eq!(msg.model.as_deref(), Some("claude-opus-4-5-20251101"));
+    }
+
+    #[test]
+    fn deserialize_real_jsonl_line() {
+        // Exact format from a real Claude Code session JSONL
+        let json = r#"{"parentUuid":"a9dc","isSidechain":false,"userType":"external","cwd":"/tmp","sessionId":"06cd79ba","version":"2.1.29","message":{"model":"claude-opus-4-5-20251101","id":"msg_01","type":"message","role":"assistant","content":[{"type":"text","text":"hi"}],"stop_reason":null,"usage":{"input_tokens":3,"cache_creation_input_tokens":47086,"cache_read_input_tokens":0,"output_tokens":10,"service_tier":"standard"}},"type":"assistant","uuid":"c74f","timestamp":"2026-02-04T13:03:26.624Z"}"#;
+
+        let record: SessionRecord = serde_json::from_str(json).expect("parse failed");
+        assert_eq!(record.record_type, "assistant");
+        assert!(record.timestamp > 0);
+
+        let msg = record.message.expect("message missing");
+        assert_eq!(msg.model.as_deref(), Some("claude-opus-4-5-20251101"));
+
+        let usage = msg.usage.expect("usage missing");
+        assert_eq!(usage.input_tokens, 3);
+        assert_eq!(usage.output_tokens, 10);
+        assert_eq!(usage.cache_creation_input_tokens, 47086);
     }
 
     #[test]
@@ -139,8 +228,11 @@ mod tests {
     fn ignores_unknown_fields() {
         let json = r#"{
             "type": "assistant",
-            "timestamp": 1759331102535,
+            "timestamp": "2026-02-04T13:03:26.624Z",
             "sessionId": "abc-123",
+            "parentUuid": "xyz",
+            "isSidechain": false,
+            "version": "2.1.29",
             "message": {
                 "id": "msg_xyz",
                 "model": "claude-opus-4-6",
