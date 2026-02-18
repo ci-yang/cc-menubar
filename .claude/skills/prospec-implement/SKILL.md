@@ -1,0 +1,114 @@
+---
+name: prospec-implement
+description: "Implementation | 執行實作 - Execute tasks from the task list, implementing features one by one. Triggers: implement, start coding, write code, execute tasks, 實作, 開始做, 寫 code, 執行任務"
+---
+
+# Prospec Implement Skill
+
+## Activation
+
+When triggered, briefly describe in the user's language:
+- That you'll read tasks.md and execute tasks in order
+- Knowledge will be loaded progressively as needed
+- Each completed task will be immediately marked in tasks.md
+
+## Startup Loading
+
+1. Read `.prospec/changes/[name]/tasks.md` — find the first uncompleted task
+2. Read `.prospec/changes/[name]/plan.md` — understand design intent
+3. Read `.prospec/changes/[name]/delta-spec.md` — understand file specifications
+4. **MANDATORY** — Read [`references/implementation-guide.md`](references/implementation-guide.md) for implementation guidelines
+5. **MANDATORY** — Read `prospec/ai-knowledge/_conventions.md` — follow project patterns (execute(), atomicWrite(), ContentMerger)
+
+**Do NOT** load all module AI Knowledge at once. Load on demand.
+
+## Progressive Knowledge Loading Strategy
+
+| Layer | What to Load | When to Load |
+|-------|-------------|--------------|
+| 1 | tasks.md + plan.md + delta-spec.md | At startup — understand current tasks |
+| 2 | Related module `README.md` | When starting implementation — understand module APIs and patterns |
+| 3 | Source code | When technical questions arise — verify implementation details |
+
+## Core Workflow
+
+### Phase 1: Read Task List
+
+Parse tasks.md, display progress statistics (completed/total/percentage), locate current task.
+
+### Phase 2: Load Relevant Knowledge
+
+Extract architecture design and technical decisions related to current task from plan.md.
+Extract file specifications for current task from delta-spec.md.
+Load relevant module AI Knowledge (Layer 2).
+
+**For UI tasks** (when design-spec.md exists):
+1. Read `.prospec/changes/[name]/design-spec.md` — identify component structure, tokens, states
+2. Read `.prospec/changes/[name]/interaction-spec.md` — understand interaction flows and transitions
+3. Read the platform adapter reference (based on `.prospec.yaml` → `design.platform`) — understand MCP tool usage for reading design data
+4. If design-spec.md does NOT exist for a UI task → warn user: "No design spec found. UI implementation will rely on proposal.md descriptions only. Consider running `/prospec-design` first."
+
+### Phase 3: Execute Implementation
+
+Implement code based on delta-spec specifications and module design patterns.
+Follow `prospec/ai-knowledge/_conventions.md` patterns: Service `execute()`, `atomicWrite()` for file operations, `ContentMerger` for preserving user sections.
+
+**For UI tasks — MCP-first approach:**
+Before writing any UI code, use the platform adapter's Implement Phase guidelines to read precise design values from the design tool via MCP (exact colors, spacing, font sizes, component structure). MCP-read values are more precise than design-spec.md markdown descriptions — always prefer MCP data for visual properties. Use design-spec.md as the structural blueprint, and MCP as the measurement source.
+
+### Phase 4: Verify Implementation
+
+After completion, perform quick quality check:
+- Specification compliance (against delta-spec.md)
+- Type safety
+- Error handling
+- Constitution compliance
+
+### Phase 5: Mark Complete
+
+Update checkbox in tasks.md `- [ ]` → `- [x]`, display updated progress.
+
+### Phase 6: Move to Next Task
+
+Auto-locate next uncompleted task. If switching architecture layers, load new module knowledge.
+When all tasks are complete, suggest `/prospec-verify`.
+
+## Task Execution Rules
+
+- **Execute in order**: Follow tasks.md architecture layer sequence (Types → Lib → Services → CLI → Tests)
+- **`[P]` marked tasks**: Can be parallelized but AI still executes sequentially; remind user they can assign to other developers
+- **Immediate marking**: Update tasks.md immediately after completing each task
+- **Commit strategy**: Suggest commit after completing a group of related tasks
+
+## Knowledge Quality Gate
+
+After completing each task, verify Knowledge alignment:
+
+| Check Item | PASS | WARN |
+|------------|------|------|
+| _conventions.md patterns followed | execute()/atomicWrite()/ContentMerger used where applicable | Patterns not followed — justify deviation |
+| Module README consulted | Related module API verified before implementation | Implemented without checking module README |
+| Delta-spec compliance | Implementation matches specification | Deviation documented in tasks.md |
+
+WARN items do not block — document reasoning in task completion notes.
+
+## NEVER
+
+- **NEVER** skip tasks to work on later ones — architecture layers have dependency direction; skipping causes missing imports, undefined types, or broken contracts
+- **NEVER** start implementation without tasks.md — coding without task structure produces scattered changes that fail Verify's spec compliance check
+- **NEVER** load all module AI Knowledge at once — wastes context window tokens; a 6-module project loads ~3000 tokens unnecessarily when only 1 module is relevant
+- **NEVER** forget to mark task completion — unchecked tasks cause Verify to report false incomplete status; also breaks progress tracking for user
+- **NEVER** deviate from delta-spec.md specifications without documenting — undocumented deviations cause Verify FAIL and capability spec inconsistency
+- **NEVER** skip quality check before marking complete — unmarked type errors and spec mismatches compound across tasks, making late fixes exponentially harder
+- **NEVER** forget to suggest `/prospec-verify` when all tasks are complete — users may skip verification and proceed to archive, missing quality issues
+
+## Error Handling
+
+| Scenario | Action |
+|----------|--------|
+| tasks.md not found | Guide user to run `/prospec-tasks` first |
+| Task has unmet dependency | Suggest completing dependency first / skip and record blocker |
+| Unclear specification | Decide based on conventions and best practices / return to `/prospec-plan` to supplement |
+| Technical blocker | Record blocker, continue with other independent tasks |
+
+All generated files must be written in English.

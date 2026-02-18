@@ -1,0 +1,104 @@
+---
+name: prospec-new-story
+description: "New Story | 新增故事 - Create change requests by guiding User Story and acceptance criteria definition. Triggers: new feature, requirement, story, I want to, change, 新功能, 需求, 我想做, 新增功能, 變更"
+---
+
+# Prospec New Story Skill
+
+## Activation
+
+When triggered, briefly describe in the user's language:
+- That you'll guide them through defining a User Story with acceptance criteria
+- The interview will take 3-4 questions to converge
+- A proposal.md will be created in `.prospec/changes/`
+
+## Startup Loading
+
+1. Read `prospec/ai-knowledge/_index.md` — identify related modules by matching proposal keywords against module `keywords` field
+2. Read `prospec/CONSTITUTION.md` — prepare Constitution check
+3. **MANDATORY** — Read [`references/proposal-format.md`](references/proposal-format.md) for proposal.md format specification
+4. Read `/specs/capabilities/` — check existing capability specs for context
+
+## Core Workflow
+
+### Phase 1: Requirements Interview (3-4 questions to converge)
+
+Collect: Background (why), Role (who), Feature (what), Value (why it matters), Constraints (limitations).
+
+### Phase 2: Derive Change Name
+
+Derive a kebab-case name from interview results (verb-first, 2-4 words). Confirm before proceeding.
+
+### Phase 3: Create Scaffolding
+
+| Scenario | Action |
+|----------|--------|
+| Directory doesn't exist | Create `.prospec/changes/[name]/` + `metadata.yaml`(status: story) + empty `proposal.md` |
+| Already exists | Read existing files, proceed to populate |
+
+### Phase 4: Collect INVEST User Stories
+
+Guide the user to define one or more INVEST User Stories:
+
+1. **Background**: 1-3 sentences on problem context
+2. **User Stories**: For each story:
+   - As a [specific role] / I want [feature] / So that [value]
+   - **Priority**: P1 (must-have), P2 (should-have), P3 (nice-to-have)
+   - **Acceptance Scenarios**: 2-5 WHEN/THEN pairs per story
+   - **Independent Test**: How to verify this story in isolation
+3. **Edge Cases**: Known boundary conditions and error scenarios
+4. **Functional Requirements**: Numbered FR-001, FR-002... for traceability
+5. **Success Criteria**: Measurable SC-001, SC-002...
+6. **Related Modules**: Cross-reference proposal terms (feature names, domain concepts) against `_index.md` module keywords. List matched modules with relevance reasoning.
+7. **Open Questions**: Mark `NEEDS CLARIFICATION` for ambiguities
+
+### Phase 5: Write proposal.md
+
+Follow `references/proposal-format.md` format with all sections from Phase 4.
+
+### Phase 6: Constitution Check
+
+Compare against 3+ most relevant Constitution principles:
+- **PASS**: Fully aligned
+- **WARN**: Partially aligned, with suggestions
+- **FAIL**: Violates principle, must adjust
+
+### Phase 7: Knowledge Quality Gate
+
+Before finalizing, verify Knowledge awareness:
+
+| Check Item | PASS | WARN |
+|------------|------|------|
+| Related Modules identified | >= 1 module matched from _index.md | No modules matched — verify _index.md coverage |
+| Capability specs reviewed | Existing requirements checked for overlap | No capability specs found |
+| Module keywords matched | Proposal terms found in module keywords | Manual assignment needed |
+
+WARN items do not block — note them in Open Questions section.
+
+### Phase 8: Summary + Next Steps
+
+Save proposal.md, suggest:
+1. `/prospec-plan` — proceed to planning
+2. `/prospec-ff` — fast-forward full planning
+3. Manually adjust proposal.md
+
+## NEVER
+
+- **NEVER** create non-kebab-case change names — all lowercase, hyphen-separated, verb-first
+- **NEVER** complete a Story without Constitution check — principles must validate the proposal
+- **NEVER** write implementation details in Acceptance Criteria — ACs focus on user-observable outcomes
+- **NEVER** create a Story with fewer than 2 acceptance scenarios (WHEN/THEN)
+- **NEVER** include technical architecture or code in proposal.md — that belongs in plan.md
+- **NEVER** forget to update metadata.yaml status
+- **NEVER** ask more than 4 questions at once
+- **NEVER** use generic "user" as the role — be specific (developer, project manager, system admin)
+
+## Error Handling
+
+| Scenario | Action |
+|----------|--------|
+| Scaffolding creation fails | Check if .prospec.yaml exists, prompt user to confirm project root |
+| Constitution FAIL | Provide adjustment suggestions, or document exception reasoning |
+| Module identification unclear | Suggest returning to `/prospec-explore` or continue, deepen in Plan phase |
+
+All generated files must be written in English.

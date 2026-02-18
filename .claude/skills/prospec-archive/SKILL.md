@@ -1,0 +1,105 @@
+---
+name: prospec-archive
+description: "Archive Changes | 歸檔變更 - Archive completed changes, generate summary, sync requirements to capability specs, and suggest Knowledge updates. Triggers: archive, clean up, wrap up, spec sync, 歸檔, 收尾, 整理完成, 規格同步"
+---
+
+# Prospec Archive Skill
+
+## Activation
+
+When triggered, briefly describe in the user's language:
+- That you'll scan `.prospec/changes/` for completed changes
+- Each archived change will get a summary.md and be moved to `.prospec/archive/`
+- Affected modules will be identified and Knowledge update will be suggested
+
+## Startup Loading
+
+1. Read `.prospec/changes/` — scan all change directories and their `metadata.yaml`
+2. Read `prospec/CONSTITUTION.md` — prepare Constitution spot check
+3. **MANDATORY** — Read [`references/archive-format.md`](references/archive-format.md) for summary.md format specification
+4. **MANDATORY** — Read [`references/capability-spec-format.md`](references/capability-spec-format.md) for capability spec format
+
+## Core Workflow
+
+### Phase 1: Scan and Confirm Targets
+
+Scan `.prospec/changes/` for changes with `status: verified` (default).
+Display a table of archivable changes:
+
+| Change Name | Status | Created | Modules |
+|-------------|--------|---------|---------|
+
+If no verified changes found, offer to archive changes with other statuses (with warning).
+Confirm with user before proceeding.
+
+### Phase 2: Generate Summary
+
+For each change to archive:
+1. Read `proposal.md` — extract User Story and acceptance criteria
+2. Read `delta-spec.md` — extract REQ IDs and affected modules
+3. Read `tasks.md` — calculate completion rate
+4. Check for `design-spec.md` and `interaction-spec.md` — if present, note design artifacts in summary
+5. Generate `summary.md` following `references/archive-format.md` specification
+
+### Phase 3: Execute Archive
+
+For each confirmed change:
+1. Create `.prospec/archive/{YYYY-MM-DD}-{change-name}/`
+2. Move all artifacts (proposal.md, plan.md, delta-spec.md, tasks.md, metadata.yaml, and design-spec.md + interaction-spec.md if present)
+3. Place generated summary.md in archive directory
+4. Update `metadata.yaml` to `status: archived`
+5. Copy summary.md to `{base_dir}/specs/history/{change-name}.md` for version-controlled history
+
+### Phase 3.5: Spec Sync (Capability Specs)
+
+After archiving, sync requirements to capability specs:
+
+1. Read the archived `delta-spec.md` — parse ADDED / MODIFIED / REMOVED sections
+2. For each requirement:
+   - **ADDED**: Append to the matching `{base_dir}/specs/capabilities/{domain}.md`. If the capability spec does not exist, create it following `references/capability-spec-format.md`
+   - **MODIFIED**: Update the existing requirement in the capability spec. Record Before/After
+   - **REMOVED**: Remove the requirement and add a Change History entry
+3. Update each capability spec's Change History table
+4. Determine capability domain from REQ ID prefix (e.g., REQ-SERVICES → `change-workflow.md` or `knowledge-engine.md` based on context)
+
+**Spec Sync is non-fatal** — if it fails, archiving still succeeds. Warn the user to manually update capability specs.
+
+### Phase 4: Interactive Knowledge Update
+
+After archiving, identify and prompt for Knowledge update:
+
+1. Extract affected module names from delta-spec REQ ID prefixes (e.g., `REQ-SERVICES-010` → `services`, `REQ-CLI-005` → `cli`)
+2. Display specific affected modules:
+   ```
+   Affected modules from this change:
+   - [module-1]: [N] requirements changed
+   - [module-2]: [N] requirements changed
+   ```
+3. **Interactive prompt**: "Update Knowledge for these modules now? (Y/n)"
+   - **Yes**: Trigger `/prospec-knowledge-update` for listed modules
+   - **No**: Remind user to run `/prospec-knowledge-update` later
+4. Knowledge update is **non-fatal** — if it fails, archiving still succeeds
+
+**On failure:** Display: "Knowledge update failed for [module-name]. Run `/prospec-knowledge-update` manually."
+
+## NEVER
+
+- **NEVER** archive without user confirmation — accidental archiving moves active work out of changes/; recovery requires manual file moves
+- **NEVER** archive changes with `status: story` or `status: plan` — incomplete planning phases lack delta-spec and tasks, producing meaningless summaries and broken Spec Sync
+- **NEVER** skip summary.md generation — summary is the permanent record in specs/history/; without it, the change has no version-controlled audit trail
+- **NEVER** delete original files instead of moving — deletion is irreversible; archive preserves all artifacts for future reference and debugging
+- **NEVER** modify the content of artifacts during archive — artifacts are the historical record; any modification falsifies the development history
+- **NEVER** let Knowledge update failure block archiving — Knowledge can always be updated later via `/prospec-knowledge-update`; blocking archiving risks losing verified state
+- **NEVER** archive without reading delta-spec.md — affected modules drive both Spec Sync and Knowledge Update; skipping produces orphaned requirements
+
+## Error Handling
+
+| Scenario | Action |
+|----------|--------|
+| No changes found in changes/ | Inform user that there are no changes to archive |
+| Change missing metadata.yaml | Skip that change, warn user about incomplete change directory |
+| Change missing delta-spec.md | Archive with partial summary, note missing spec in summary.md |
+| Archive directory already exists | Warn user, ask whether to overwrite or skip |
+| File move fails | Roll back that specific change's archive, report error, continue with others |
+
+All generated files must be written in English.
