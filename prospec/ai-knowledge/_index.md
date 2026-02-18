@@ -7,14 +7,17 @@
 
 <!-- prospec:auto-start -->
 
-| Module | Keywords | Status | Description | Depends On |
-|--------|----------|--------|-------------|------------|
+| Module | Keywords | Status | Description | Files | Depends On |
+|--------|----------|--------|-------------|-------|------------|
+| [models](modules/models/README.md) | rust, serde, stats-cache, pricing, fuzzy-match | active | Rust data models for stats parsing and cost calculation | readme | — |
+| [theme](modules/theme/README.md) | css, oklch, dark-mode, shadcn, tailwind, useTheme | active | OKLCH theme system with macOS dark mode detection | readme | — |
+| [app-shell](modules/app-shell/README.md) | tauri, react, entry-point, vite, query-client | active | Tauri app entry + React root with QueryClientProvider | readme | models, theme |
 
 <!-- prospec:auto-end -->
 
 ## Project Info
 
-- **Language**: javascript
+- **Language**: Rust + TypeScript (Tauri 2 hybrid desktop app)
 - **Knowledge Base**: `prospec/ai-knowledge/`
 - **Constitution**: `prospec/CONSTITUTION.md`
 
