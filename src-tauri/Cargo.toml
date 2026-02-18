@@ -1,0 +1,21 @@
+[package]
+name = "cc-menubar"
+version = "0.1.0"
+description = "macOS menubar app for tracking Claude Code CLI token usage and costs"
+authors = ["jason.c.yang"]
+license = "MIT"
+repository = ""
+default-run = "cc-menubar"
+edition = "2021"
+rust-version = "1.57"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+notify = "8"
+dirs = "6"
