@@ -4,6 +4,7 @@ use tauri::Manager;
 
 pub mod commands;
 pub mod models;
+pub mod watcher;
 
 use commands::ipc::{
     get_cache_efficiency, get_daily_stats, get_hour_heatmap, get_model_usage, get_quick_stats,
@@ -36,6 +37,12 @@ pub fn run() {
 
             // Read stats-cache.json as supplementary data (REQ-DATA-006 §5)
             state.stats_cache = read_stats_cache().ok();
+
+            // Drop the lock before starting the watcher (it needs its own access)
+            drop(state);
+
+            // Start file watcher in background thread (REQ-DATA-007)
+            watcher::start_watcher(app.handle().clone());
 
             Ok(())
         })
