@@ -1,0 +1,95 @@
+{
+  "version": 2,
+  "lastComputedDate": "2026-02-16",
+  "dailyActivity": [
+    {
+      "date": "2026-01-07",
+      "messageCount": 2009,
+      "sessionCount": 6,
+      "toolCallCount": 528
+    },
+    {
+      "date": "2026-02-16",
+      "messageCount": 150,
+      "sessionCount": 3,
+      "toolCallCount": 42
+    }
+  ],
+  "dailyModelTokens": [
+    {
+      "date": "2026-02-16",
+      "tokensByModel": {
+        "claude-haiku-4-5-20251001": 12,
+        "claude-sonnet-4-5-20250929": 1053
+      }
+    }
+  ],
+  "modelUsage": {
+    "claude-opus-4-6": {
+      "inputTokens": 130268,
+      "outputTokens": 538733,
+      "cacheReadInputTokens": 457942554,
+      "cacheCreationInputTokens": 39136970,
+      "webSearchRequests": 0,
+      "costUSD": 0,
+      "contextWindow": 0,
+      "maxOutputTokens": 0
+    },
+    "claude-sonnet-4-5-20250929": {
+      "inputTokens": 50000,
+      "outputTokens": 200000,
+      "cacheReadInputTokens": 100000000,
+      "cacheCreationInputTokens": 5000000,
+      "webSearchRequests": 3,
+      "costUSD": 0,
+      "contextWindow": 0,
+      "maxOutputTokens": 0
+    },
+    "claude-haiku-4-5-20251001": {
+      "inputTokens": 10000,
+      "outputTokens": 40000,
+      "cacheReadInputTokens": 20000000,
+      "cacheCreationInputTokens": 1000000,
+      "webSearchRequests": 0,
+      "costUSD": 0,
+      "contextWindow": 0,
+      "maxOutputTokens": 0
+    }
+  },
+  "totalSessions": 334,
+  "totalMessages": 29065,
+  "longestSession": {
+    "sessionId": "fd227ae3-d24c-437e-b839-a77a67004938",
+    "duration": 1713076915,
+    "messageCount": 3700,
+    "timestamp": "2025-12-30T16:19:47.722Z"
+  },
+  "firstSessionDate": "2025-12-30T16:19:47.722Z",
+  "hourCounts": {
+    "0": 9,
+    "1": 5,
+    "2": 28,
+    "3": 0,
+    "4": 0,
+    "5": 0,
+    "6": 0,
+    "7": 0,
+    "8": 12,
+    "9": 45,
+    "10": 67,
+    "11": 89,
+    "12": 34,
+    "13": 56,
+    "14": 78,
+    "15": 90,
+    "16": 100,
+    "17": 85,
+    "18": 70,
+    "19": 55,
+    "20": 40,
+    "21": 30,
+    "22": 20,
+    "23": 11
+  },
+  "totalSpeculationTimeSavedMs": 120000
+}
