@@ -1,3 +1,12 @@
 .prospec/
 node_modules
 .DS_Store
+
+# Tauri build artifacts
+src-tauri/target/
+dist/
+
+# Ralph SDD runtime artifacts
+.ralph/ralph-sdd.log
+.ralph/status.json
+.ralph/*.session
