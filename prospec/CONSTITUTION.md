@@ -96,6 +96,7 @@
 - [ ] **C4: 前端不直接存取檔案系統** — 所有檔案 I/O 透過 Rust 端的 Tauri commands
 - [ ] **C5: 向後相容資料格式** — 必須檢查 `stats-cache.json` 的 `version` 欄位，格式不符時 graceful fallback 而非 crash
 - [ ] **C6: macOS 13+** — 最低支援 macOS Ventura，同時支援 Apple Silicon 和 Intel
+- [ ] **C7: 測試通過才能標記完成** — 任何實作任務標記 `[x]` 前，對應的 `cargo test` / `pnpm test` 必須通過；測試失敗視為任務未完成
 
 ---
 

@@ -111,14 +111,28 @@ fix: correct cache efficiency ratio calculation
 - 完成小功能 → 測試通過 → 立即 commit
 - TDD 的測試與實作可同一 commit，但不跨功能合併
 
-### 4. 程式碼品質
+### 4. 測試執行規則（強制）
+
+**任何實作任務標記 `[x]` 前，必須執行對應測試並全部通過。測試失敗 = 任務未完成。**
+
+| 改動範圍 | 必跑指令 | 失敗處理 |
+|----------|---------|---------|
+| Rust (`src-tauri/`) | `cd src-tauri && cargo test` | 修復後重跑 |
+| Rust (`src-tauri/`) | `cd src-tauri && cargo clippy` | 修復警告 |
+| Rust (`src-tauri/`) | `cd src-tauri && cargo fmt --check` | 執行 `cargo fmt` |
+| React/TS (`src/`) | `pnpm test`（測試檔案存在時） | 修復後重跑 |
+| React/TS (`src/`) | `pnpm build:fe` | 修復 type errors |
+
+適用於所有情境：手動開發、`/prospec-implement`、Ralph 自動化。
+
+### 5. 程式碼品質
 
 | 工具 | 用途 | 何時執行 |
 |------|------|----------|
-| `cargo test` | Rust 單元測試 | 每次 commit 前 |
-| `cargo clippy` | Rust lint | 每次 commit 前 |
-| `cargo fmt` | Rust 格式化 | 每次 commit 前 |
-| `vitest` | React 測試 | 每次 commit 前 |
+| `cargo test` | Rust 單元測試 | 每個任務完成時 + 每次 commit 前 |
+| `cargo clippy` | Rust lint | 每個任務完成時 + 每次 commit 前 |
+| `cargo fmt` | Rust 格式化 | 每個任務完成時 + 每次 commit 前 |
+| `vitest` | React 測試 | 每個任務完成時 + 每次 commit 前 |
 | ESLint + Prettier | TS/React lint | 每次 commit 前 |
 
 ## 專案結構
