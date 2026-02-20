@@ -28,6 +28,16 @@ pub struct SessionRecord {
     #[serde(default)]
     pub uuid: Option<String>,
 
+    /// UUID of the parent message that spawned this sub-agent task.
+    /// Present on sub-agent records; `None` for top-level messages.
+    #[serde(default, rename = "parentUuid")]
+    pub parent_uuid: Option<String>,
+
+    /// Whether this record is from a sidechain (sub-agent) execution.
+    /// Sub-agent JSONL records carry `isSidechain: true`.
+    #[serde(default, rename = "isSidechain")]
+    pub is_sidechain: Option<bool>,
+
     /// The assistant message payload (only present for assistant records).
     #[serde(default)]
     pub message: Option<AssistantMessage>,
@@ -258,6 +268,66 @@ mod tests {
     }
 
     #[test]
+    fn deserialize_parent_uuid_field() {
+        let json = r#"{
+            "type": "assistant",
+            "timestamp": 1759331102535,
+            "parentUuid": "parent-abc-123",
+            "message": {
+                "model": "claude-opus-4-6",
+                "usage": { "input_tokens": 5, "output_tokens": 10 }
+            }
+        }"#;
+
+        let record: SessionRecord = serde_json::from_str(json).expect("parse failed");
+        assert_eq!(record.parent_uuid.as_deref(), Some("parent-abc-123"));
+    }
+
+    #[test]
+    fn deserialize_missing_parent_uuid_defaults_to_none() {
+        let json = r#"{"type": "assistant", "timestamp": 1000}"#;
+        let record: SessionRecord = serde_json::from_str(json).expect("parse failed");
+        assert!(record.parent_uuid.is_none());
+    }
+
+    #[test]
+    fn deserialize_is_sidechain_field() {
+        let json = r#"{
+            "type": "assistant",
+            "timestamp": 1759331102535,
+            "isSidechain": true,
+            "parentUuid": "parent-xyz",
+            "message": {
+                "model": "claude-opus-4-6",
+                "usage": { "input_tokens": 5, "output_tokens": 10 }
+            }
+        }"#;
+
+        let record: SessionRecord = serde_json::from_str(json).expect("parse failed");
+        assert_eq!(record.is_sidechain, Some(true));
+        assert_eq!(record.parent_uuid.as_deref(), Some("parent-xyz"));
+    }
+
+    #[test]
+    fn deserialize_is_sidechain_false() {
+        let json = r#"{
+            "type": "assistant",
+            "timestamp": 1000,
+            "isSidechain": false
+        }"#;
+
+        let record: SessionRecord = serde_json::from_str(json).expect("parse failed");
+        assert_eq!(record.is_sidechain, Some(false));
+    }
+
+    #[test]
+    fn deserialize_missing_is_sidechain_defaults_to_none() {
+        let json = r#"{"type": "assistant", "timestamp": 1000}"#;
+        let record: SessionRecord = serde_json::from_str(json).expect("parse failed");
+        assert!(record.is_sidechain.is_none());
+    }
+
+    #[test]
     fn ignores_unknown_fields() {
         let json = r#"{
             "type": "assistant",
@@ -283,6 +353,9 @@ mod tests {
         }"#;
 
         let record: SessionRecord = serde_json::from_str(json).expect("parse failed");
+        assert_eq!(record.parent_uuid.as_deref(), Some("xyz"));
+        assert_eq!(record.is_sidechain, Some(false));
+
         let msg = record.message.expect("message missing");
         assert_eq!(msg.model.as_deref(), Some("claude-opus-4-6"));
 
