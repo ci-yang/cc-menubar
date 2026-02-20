@@ -17,11 +17,11 @@
 
 | File | Purpose | Lines |
 |------|---------|-------|
-| `src-tauri/src/models/mod.rs` | Module re-exports (pricing, responses, session, stats) | 4 |
-| `src-tauri/src/models/stats.rs` | StatsCache + nested structs + 6 unit tests | 173 |
-| `src-tauri/src/models/pricing.rs` | PricingConfig + fuzzy matching + 7 unit tests | 135 |
-| `src-tauri/src/models/session.rs` | SessionRecord + AssistantMessage + TokenUsage + uuid field + flexible timestamp deserializer + 10 tests | 294 |
-| `src-tauri/src/models/responses.rs` | 7 IPC response structs (Serialize + camelCase) + 8 tests | 245 |
+| `src-tauri/src/models/mod.rs` | Module re-exports (pricing, responses, session, stats) | 5 |
+| `src-tauri/src/models/stats.rs` | StatsCache + nested structs + 6 unit tests | 174 |
+| `src-tauri/src/models/pricing.rs` | PricingConfig + fuzzy matching + 8 unit tests (incl. sonnet-4-6) | 145 |
+| `src-tauri/src/models/session.rs` | SessionRecord (with request_id, parent_uuid, is_sidechain) + AssistantMessage (with id) + TokenUsage + flexible timestamp deserializer + 16 tests | 382 |
+| `src-tauri/src/models/responses.rs` | 7 IPC response structs (Serialize + camelCase) + 8 tests | 246 |
 | `src-tauri/tests/fixtures/stats-cache.json` | Test fixture covering all struct fields | 95 |
 
 <!-- prospec:auto-end -->
@@ -66,11 +66,16 @@ Deserializable struct for JSONL assistant messages:
 | `record_type` | `String` | `rename = "type"` | "assistant", "human", etc. |
 | `timestamp` | `u64` | `deserialize_with = "deserialize_flexible_timestamp"` | Unix ms (from number or ISO 8601 string) |
 | `session_id` | `Option<String>` | `default` | UUID of the session |
-| `uuid` | `Option<String>` | `default` | Unique message ID for deduplication across overlapping session files |
+| `uuid` | `Option<String>` | `default` | Per-JSONL-line record ID (NOT suitable for cross-file dedup) |
+| `request_id` | `Option<String>` | `default, rename = "requestId"` | API request ID; forms dedup key `{message.id}:{request_id}` |
+| `parent_uuid` | `Option<String>` | `default, rename = "parentUuid"` | UUID of parent message (sub-agent marker) |
+| `is_sidechain` | `Option<bool>` | `default, rename = "isSidechain"` | Marks sub-agent (sidechain) records |
 | `message` | `Option<AssistantMessage>` | `default` | Message payload (only for assistant) |
 
-`AssistantMessage` fields: `model: Option<String>`, `usage: Option<TokenUsage>`
+`AssistantMessage` fields: `id: Option<String>` (API message ID, e.g. `msg_01ABCdef...`), `model: Option<String>`, `usage: Option<TokenUsage>`
 `TokenUsage` fields: `input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens` (all `u64`, default 0)
+
+**Dedup strategy**: Primary key is `{message.id}:{request_id}` (matching ccusage); falls back to `uuid`; no key → always included.
 
 **Important**: `deserialize_flexible_timestamp` handles both `1759331102535` (u64) and `"2026-02-04T13:03:26.624Z"` (ISO 8601 string) formats via custom serde Visitor.
 
@@ -96,6 +101,8 @@ All derive `Serialize + Clone` with `rename_all = "camelCase"`:
 - **`costUSD` ignored**: The field is always 0 in real data; cost must be computed from tokens × pricing
 - **Custom timestamp Visitor**: Real Claude Code JSONL uses ISO 8601 strings (not numeric timestamps as some documentation suggests); `deserialize_flexible_timestamp` handles both formats to be forward-compatible
 - **No `message.content` in SessionRecord**: Constitution C2 compliance — only `usage` and `model` metadata are deserialized
+- **Sub-agent tracking fields (parent_uuid, is_sidechain)**: Deserialized for future use but not currently used in filtering logic; subagent exclusion is handled at directory level in session_parser
+- **Composite dedup key via message.id + request_id**: These two fields together form the cross-file dedup key `{message.id}:{request_id}`, matching ccusage's approach; `uuid` is per-JSONL-line and unsuitable for cross-file dedup
 
 ## Dependencies
 
@@ -113,25 +120,34 @@ All derive `Serialize + Clone` with `rename_all = "camelCase"`:
 | `deserialize_longest_session` | Session ID, duration, timestamp |
 | `deserialize_hour_counts` | Hour 0 and hour 23 counts |
 | `deserialize_with_missing_optional_fields` | Minimal JSON `{"version": 2}` works |
+| **pricing.rs (8 tests)** | |
 | `default_config_opus/sonnet/haiku_pricing` | 3 tests verifying exact pricing values |
 | `get_pricing_exact_match` | Known model IDs resolve correctly |
 | `get_pricing_fuzzy_match` | Future model IDs match by family |
+| `get_pricing_sonnet_4_6` | `claude-sonnet-4-6` matches Sonnet tier |
 | `get_pricing_unknown_model` | gpt-4o, empty string → None |
 | `get_pricing_case_insensitive` | Mixed-case IDs still match |
+| **session.rs (16 tests)** | |
 | `deserialize_assistant_record_numeric_timestamp` | u64 timestamp parsed correctly |
 | `deserialize_assistant_record_iso_string_timestamp` | ISO 8601 string → unix ms |
-| `deserialize_real_jsonl_line` | Real Claude Code JSONL line with extra fields |
+| `deserialize_real_jsonl_line` | Real JSONL with requestId, message.id verified |
 | `deserialize_human_record_no_message` | Human record has no message payload |
 | `serde_default_handles_missing_fields` | Minimal `{"type": "assistant"}` works |
 | `serde_default_handles_missing_usage_fields` | Missing cache fields default to 0 |
-| `ignores_unknown_fields` | Extra JSONL fields don't break parsing |
+| `ignores_unknown_fields` | Extra JSONL fields (parentUuid, isSidechain) don't break parsing |
+| `deserialize_uuid_field` | UUID extracted from JSONL record |
+| `deserialize_missing_uuid_defaults_to_none` | Missing UUID defaults to None |
+| `deserialize_parent_uuid_field` | parentUuid extracted correctly |
+| `deserialize_missing_parent_uuid_defaults_to_none` | Missing parentUuid → None |
+| `deserialize_is_sidechain_field` | isSidechain: true extracted |
+| `deserialize_is_sidechain_false` | isSidechain: false extracted |
+| `deserialize_missing_is_sidechain_defaults_to_none` | Missing isSidechain → None |
+| **responses.rs (8 tests)** | |
 | `quick_stats_serializes_to_camel_case` | camelCase output verified |
 | `daily_stats_entry_serializes_tokens_by_model` | HashMap serialization correct |
 | `model_usage_entry_serializes_all_fields` | All 7 fields present in JSON |
 | `hour_heatmap_serializes_correctly` | 24-element array + peakHour |
 | `session_overview_serializes_correctly` | 4 fields correctly named |
 | `cache_efficiency_serializes_correctly` | ratio as float, tokens as integers |
-| `deserialize_uuid_field` | UUID extracted from JSONL record |
-| `deserialize_missing_uuid_defaults_to_none` | Missing UUID defaults to None |
 | `quota_info_serializes_to_camel_case` | QuotaInfo camelCase output verified |
 | `quota_info_unavailable_serializes_defaults` | Unavailable state: available=false, pct=0.0 |
