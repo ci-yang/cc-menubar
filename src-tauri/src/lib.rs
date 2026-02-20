@@ -16,7 +16,7 @@ pub mod watcher;
 
 use commands::ipc::{
     get_cache_efficiency, get_daily_stats, get_hour_heatmap, get_model_usage, get_quick_stats,
-    get_quota_info, get_session_overview,
+    get_quota_info, get_session_overview, get_settings, get_weekly_heatmap, save_settings,
 };
 use commands::session_parser::{aggregate_usage, parse_all_sessions, scan_all_sessions};
 use commands::stats::read_stats_cache;
@@ -58,6 +58,9 @@ pub fn run() {
             get_session_overview,
             get_cache_efficiency,
             get_quota_info,
+            get_weekly_heatmap,
+            get_settings,
+            save_settings,
             open_dashboard,
         ])
         .setup(|app| {

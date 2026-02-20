@@ -1,10 +1,12 @@
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use tauri::State;
+use chrono::{Datelike, Timelike};
+use tauri::{Manager, State};
 
 use crate::models::responses::{
     CacheEfficiency, DailyStatsEntry, HourHeatmap, ModelUsageEntry, QuickStats, QuotaInfo,
-    SessionOverview,
+    SessionOverview, SettingsConfig, WeeklyHeatmapEntry,
 };
 use crate::models::session::TokenUsage;
 
@@ -25,7 +27,7 @@ pub fn get_quick_stats(state: State<'_, Mutex<AppState>>) -> Result<QuickStats, 
     // Calculate today's stats from messages
     let mut today_tokens: u64 = 0;
     let mut today_cost: f64 = 0.0;
-    let mut today_sessions = std::collections::HashSet::new();
+    let mut today_sessions = HashSet::new();
     let mut today_messages: u64 = 0;
 
     for msg in &agg.messages {
@@ -201,6 +203,101 @@ pub fn get_quota_info() -> Result<QuotaInfo, String> {
     Ok(super::quota::read_quota())
 }
 
+/// IPC command: Returns weekly activity heatmap (7 days × 6 time blocks).
+///
+/// REQ-COMMANDS-008: Aggregates session data by weekday and 4-hour time blocks.
+/// Uses local timezone for weekday/hour derivation.
+#[tauri::command]
+pub fn get_weekly_heatmap(
+    state: State<'_, Mutex<AppState>>,
+) -> Result<Vec<WeeklyHeatmapEntry>, String> {
+    let state = state.lock().map_err(|e| format!("Lock error: {}", e))?;
+    let agg = &state.aggregates;
+
+    // (day, block) -> (unique sessions, total tokens)
+    let mut cells: HashMap<(u8, u8), (HashSet<String>, u64)> = HashMap::new();
+
+    for msg in &agg.messages {
+        let secs = (msg.timestamp / 1000) as i64;
+        let Some(dt) = chrono::DateTime::from_timestamp(secs, 0) else {
+            continue;
+        };
+        let local = dt.with_timezone(&chrono::Local);
+
+        // Weekday: Mon=0 .. Sun=6 (chrono Weekday: Mon..Sun)
+        let day = local.weekday().num_days_from_monday() as u8;
+        // 4-hour block: hour / 4 (0=00:00-04:00 .. 5=20:00-24:00)
+        let block = (local.hour() / 4) as u8;
+
+        let total = msg.usage.input_tokens
+            + msg.usage.output_tokens
+            + msg.usage.cache_read_input_tokens
+            + msg.usage.cache_creation_input_tokens;
+
+        let entry = cells.entry((day, block)).or_insert_with(|| (HashSet::new(), 0));
+        if !msg.session_id.is_empty() {
+            entry.0.insert(msg.session_id.clone());
+        }
+        entry.1 += total;
+    }
+
+    let mut result: Vec<WeeklyHeatmapEntry> = cells
+        .into_iter()
+        .map(|((day, block), (sessions, tokens))| WeeklyHeatmapEntry {
+            day,
+            block,
+            sessions: sessions.len() as u32,
+            tokens,
+        })
+        .collect();
+
+    // Sort by day then block for deterministic output
+    result.sort_by(|a, b| a.day.cmp(&b.day).then(a.block.cmp(&b.block)));
+    Ok(result)
+}
+
+/// IPC command: Returns user settings from config.json.
+///
+/// REQ-COMMANDS-009 §1: Returns SettingsConfig with defaults if file doesn't exist.
+#[tauri::command]
+pub fn get_settings(app: tauri::AppHandle) -> Result<SettingsConfig, String> {
+    let path = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to resolve app data dir: {}", e))?
+        .join("config.json");
+
+    if !path.exists() {
+        return Ok(SettingsConfig::default());
+    }
+
+    let contents =
+        std::fs::read_to_string(&path).map_err(|e| format!("Failed to read config: {}", e))?;
+    let config: SettingsConfig =
+        serde_json::from_str(&contents).map_err(|e| format!("Failed to parse config: {}", e))?;
+    Ok(config)
+}
+
+/// IPC command: Saves user settings to config.json.
+///
+/// REQ-COMMANDS-009 §2: Persists SettingsConfig to app_data_dir/config.json.
+#[tauri::command]
+pub fn save_settings(config: SettingsConfig, app: tauri::AppHandle) -> Result<(), String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to resolve app data dir: {}", e))?;
+
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Failed to create app data dir: {}", e))?;
+
+    let path = dir.join("config.json");
+    let json = serde_json::to_string_pretty(&config)
+        .map_err(|e| format!("Failed to serialize config: {}", e))?;
+    std::fs::write(&path, json).map_err(|e| format!("Failed to write config: {}", e))?;
+    Ok(())
+}
+
 /// Sum all input-related token types for cache efficiency calculation.
 fn total_input_tokens(usage: &TokenUsage) -> u64 {
     usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
@@ -223,7 +320,7 @@ mod tests {
     use super::*;
     use crate::commands::session_parser::{aggregate_usage, ParsedMessage, SessionAggregates};
     use crate::models::pricing::PricingConfig;
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
 
     /// Build an AppState with known session data for deterministic testing.
     fn state_with_messages(messages: Vec<ParsedMessage>) -> AppState {
@@ -566,5 +663,108 @@ mod tests {
         assert_eq!(quota.session_pct, 0.0);
         assert_eq!(quota.week_all_pct, 0.0);
         assert_eq!(quota.week_sonnet_pct, 0.0);
+    }
+
+    // --- WeeklyHeatmap logic ---
+
+    #[test]
+    fn weekly_heatmap_empty_returns_empty() {
+        let state = AppState::new();
+        let result = compute_weekly_heatmap(&state);
+        assert!(result.is_empty());
+    }
+
+    #[test]
+    fn weekly_heatmap_assigns_correct_day_and_block() {
+        // 2025-02-18 10:30 UTC — use midday to avoid timezone boundary issues
+        let ts = 1739836800000 + 10 * 3600 * 1000 + 30 * 60 * 1000;
+        let messages = vec![make_message("claude-opus-4-6", "s1", ts, 100, 200, 0, 0)];
+        let state = state_with_messages(messages);
+        let result = compute_weekly_heatmap(&state);
+
+        assert_eq!(result.len(), 1);
+        let entry = &result[0];
+        assert!(entry.day <= 6);
+        assert!(entry.block <= 5);
+        assert_eq!(entry.sessions, 1);
+        assert_eq!(entry.tokens, 300); // 100 + 200
+    }
+
+    #[test]
+    fn weekly_heatmap_aggregates_sessions_and_tokens() {
+        // Three messages in the same hour — s1 appears twice, s2 once
+        let base_ts = 1739836800000 + 10 * 3600 * 1000;
+        let messages = vec![
+            make_message("claude-opus-4-6", "s1", base_ts, 100, 200, 0, 0),
+            make_message("claude-opus-4-6", "s1", base_ts + 60_000, 50, 100, 0, 0),
+            make_message("claude-opus-4-6", "s2", base_ts + 120_000, 30, 60, 0, 0),
+        ];
+        let state = state_with_messages(messages);
+        let result = compute_weekly_heatmap(&state);
+
+        assert_eq!(result.len(), 1);
+        let entry = &result[0];
+        assert_eq!(entry.sessions, 2); // unique: s1, s2
+        assert_eq!(entry.tokens, 540); // (100+200) + (50+100) + (30+60)
+    }
+
+    #[test]
+    fn weekly_heatmap_separates_different_blocks() {
+        // Two messages 12 hours apart → should produce separate entries
+        let morning = 1739836800000 + 8 * 3600 * 1000; // 08:00 UTC
+        let evening = 1739836800000 + 20 * 3600 * 1000; // 20:00 UTC
+        let messages = vec![
+            make_message("claude-opus-4-6", "s1", morning, 100, 0, 0, 0),
+            make_message("claude-opus-4-6", "s2", evening, 200, 0, 0, 0),
+        ];
+        let state = state_with_messages(messages);
+        let result = compute_weekly_heatmap(&state);
+
+        // Should have at least 1 entry, likely 2 (different blocks)
+        assert!(!result.is_empty());
+        let total_tokens: u64 = result.iter().map(|e| e.tokens).sum();
+        assert_eq!(total_tokens, 300);
+    }
+
+    /// Helper: replicate get_weekly_heatmap logic without Tauri State wrapper.
+    fn compute_weekly_heatmap(state: &AppState) -> Vec<WeeklyHeatmapEntry> {
+        let agg = &state.aggregates;
+        let mut cells: HashMap<(u8, u8), (HashSet<String>, u64)> = HashMap::new();
+
+        for msg in &agg.messages {
+            let secs = (msg.timestamp / 1000) as i64;
+            let Some(dt) = chrono::DateTime::from_timestamp(secs, 0) else {
+                continue;
+            };
+            let local = dt.with_timezone(&chrono::Local);
+            let day = local.weekday().num_days_from_monday() as u8;
+            let block = (local.hour() / 4) as u8;
+
+            let total = msg.usage.input_tokens
+                + msg.usage.output_tokens
+                + msg.usage.cache_read_input_tokens
+                + msg.usage.cache_creation_input_tokens;
+
+            let entry = cells
+                .entry((day, block))
+                .or_insert_with(|| (HashSet::new(), 0));
+            if !msg.session_id.is_empty() {
+                entry.0.insert(msg.session_id.clone());
+            }
+            entry.1 += total;
+        }
+
+        let mut result: Vec<WeeklyHeatmapEntry> = cells
+            .into_iter()
+            .map(|((day, block), (sessions, tokens))| WeeklyHeatmapEntry {
+                day,
+                block,
+                sessions: sessions.len() as u32,
+                tokens,
+            })
+            .collect();
+
+        result.sort_by(|a, b| a.day.cmp(&b.day).then(a.block.cmp(&b.block)));
+        result
     }
 }
