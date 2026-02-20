@@ -37,6 +37,23 @@ export function LoadingState() {
       {/* Separator */}
       <div className="mx-auto h-px w-full max-w-[400px] bg-border" />
 
+      {/* Quota skeleton */}
+      <div className="flex w-full flex-col gap-1.5">
+        {/* Title skeleton */}
+        <Skeleton className="h-3 w-10" />
+        {/* Bar rows */}
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex w-full items-center gap-2">
+            <Skeleton className="h-3 w-[60px]" />
+            <Skeleton className="h-1 flex-1" />
+            <Skeleton className="h-3.5 w-9" />
+          </div>
+        ))}
+      </div>
+
+      {/* Separator */}
+      <div className="mx-auto h-px w-full max-w-[400px] bg-border" />
+
       {/* Sparkline row skeleton */}
       <div className="flex w-full items-center gap-4">
         <div className="flex flex-1 flex-col gap-1">
