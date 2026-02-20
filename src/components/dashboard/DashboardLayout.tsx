@@ -1,5 +1,9 @@
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import { QuickStatsRow } from "@/components/dashboard/QuickStatsRow";
+import { TokenTrend } from "@/components/dashboard/TokenTrend";
+import { ModelDistribution } from "@/components/dashboard/ModelDistribution";
+import { CostTracker } from "@/components/dashboard/CostTracker";
 
 const TABS = [
   { value: "overview", label: "Overview" },
@@ -38,7 +42,12 @@ export function DashboardLayout({
 
       <TabsContent value="overview" className="flex-1 overflow-y-auto p-5">
         <div className="flex flex-col gap-4">
-          <p className="text-muted-foreground">Overview widgets coming soon</p>
+          <QuickStatsRow />
+          <TokenTrend />
+          <div className="grid grid-cols-2 gap-4">
+            <ModelDistribution />
+            <CostTracker />
+          </div>
         </div>
       </TabsContent>
 
