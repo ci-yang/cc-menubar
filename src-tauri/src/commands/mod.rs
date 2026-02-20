@@ -3,6 +3,7 @@ use crate::models::stats::StatsCache;
 
 pub mod cost;
 pub mod ipc;
+pub mod quota;
 pub mod session_parser;
 pub mod stats;
 

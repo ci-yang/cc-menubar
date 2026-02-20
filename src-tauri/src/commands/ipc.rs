@@ -4,7 +4,8 @@ use chrono::Utc;
 use tauri::State;
 
 use crate::models::responses::{
-    CacheEfficiency, DailyStatsEntry, HourHeatmap, ModelUsageEntry, QuickStats, SessionOverview,
+    CacheEfficiency, DailyStatsEntry, HourHeatmap, ModelUsageEntry, QuickStats, QuotaInfo,
+    SessionOverview,
 };
 use crate::models::session::TokenUsage;
 
@@ -190,6 +191,15 @@ pub fn get_cache_efficiency(
     });
 
     Ok(result)
+}
+
+/// IPC command: Returns current quota usage information.
+///
+/// Returns `QuotaInfo { available: false }` when no local quota data source exists.
+/// P2: May support opt-in API-based quota fetching in the future.
+#[tauri::command]
+pub fn get_quota_info() -> Result<QuotaInfo, String> {
+    Ok(super::quota::read_quota())
 }
 
 /// Sum all input-related token types for cache efficiency calculation.
@@ -543,5 +553,16 @@ mod tests {
 
         assert_eq!(total_input, 0);
         assert_eq!(ratio, 0.0);
+    }
+
+    // --- QuotaInfo logic ---
+
+    #[test]
+    fn quota_info_returns_unavailable() {
+        let quota = super::super::quota::read_quota();
+        assert!(!quota.available);
+        assert_eq!(quota.session_pct, 0.0);
+        assert_eq!(quota.week_all_pct, 0.0);
+        assert_eq!(quota.week_sonnet_pct, 0.0);
     }
 }

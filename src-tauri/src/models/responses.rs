@@ -76,6 +76,27 @@ pub struct CacheEfficiency {
     pub total_input_tokens: u64,
 }
 
+/// Response for `get_quota_info` IPC command.
+/// Quota usage percentages and reset times for the current billing period.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaInfo {
+    /// Whether quota data is available (false = data source not found).
+    pub available: bool,
+    /// Current session quota usage percentage (0.0–100.0).
+    pub session_pct: f64,
+    /// When the session quota resets (e.g. "2h 15m" or "—").
+    pub session_reset: String,
+    /// Weekly all-model quota usage percentage (0.0–100.0).
+    pub week_all_pct: f64,
+    /// When the weekly all-model quota resets (e.g. "3d 12h" or "—").
+    pub week_all_reset: String,
+    /// Weekly Sonnet-specific quota usage percentage (0.0–100.0).
+    pub week_sonnet_pct: f64,
+    /// When the weekly Sonnet quota resets (e.g. "3d 12h" or "—").
+    pub week_sonnet_reset: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,6 +188,44 @@ mod tests {
         assert_eq!(json["totalMessages"], 5000);
         assert_eq!(json["avgMessagesPerSession"], 50.0);
         assert_eq!(json["longestSessionMessages"], 200);
+    }
+
+    #[test]
+    fn quota_info_serializes_to_camel_case() {
+        let quota = QuotaInfo {
+            available: true,
+            session_pct: 42.5,
+            session_reset: "2h 15m".to_string(),
+            week_all_pct: 78.3,
+            week_all_reset: "3d 12h".to_string(),
+            week_sonnet_pct: 55.0,
+            week_sonnet_reset: "3d 12h".to_string(),
+        };
+        let json = serde_json::to_value(&quota).expect("serialize failed");
+        assert_eq!(json["available"], true);
+        assert_eq!(json["sessionPct"], 42.5);
+        assert_eq!(json["sessionReset"], "2h 15m");
+        assert_eq!(json["weekAllPct"], 78.3);
+        assert_eq!(json["weekAllReset"], "3d 12h");
+        assert_eq!(json["weekSonnetPct"], 55.0);
+        assert_eq!(json["weekSonnetReset"], "3d 12h");
+    }
+
+    #[test]
+    fn quota_info_unavailable_serializes_defaults() {
+        let quota = QuotaInfo {
+            available: false,
+            session_pct: 0.0,
+            session_reset: "—".to_string(),
+            week_all_pct: 0.0,
+            week_all_reset: "—".to_string(),
+            week_sonnet_pct: 0.0,
+            week_sonnet_reset: "—".to_string(),
+        };
+        let json = serde_json::to_value(&quota).expect("serialize failed");
+        assert_eq!(json["available"], false);
+        assert_eq!(json["sessionPct"], 0.0);
+        assert_eq!(json["sessionReset"], "—");
     }
 
     #[test]
