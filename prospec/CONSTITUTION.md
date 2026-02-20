@@ -97,6 +97,7 @@
 - [ ] **C5: 向後相容資料格式** — 必須檢查 `stats-cache.json` 的 `version` 欄位，格式不符時 graceful fallback 而非 crash
 - [ ] **C6: macOS 13+** — 最低支援 macOS Ventura，同時支援 Apple Silicon 和 Intel
 - [ ] **C7: 測試通過才能標記完成** — 任何實作任務標記 `[x]` 前，對應的 `cargo test` / `pnpm test` 必須通過；測試失敗視為任務未完成
+- [ ] **C8: UI 實作必須參照設計稿** — 實作含 UI 元件的任務（標記 📐）時，**必須**先透過 Pencil MCP `batch_get` 工具讀取 `design/node-mapping.md` 中對應的節點 ID，從 `.pen` 設計檔取得精確的設計數值（間距、字型大小、色彩、對齊方式等）。禁止憑記憶或猜測實作 UI，確保像素級還原設計稿
 
 ---
 

@@ -14,5 +14,7 @@ exclude:
   - .git
 agents:
   - claude
+design:
+  platform: pencil
 knowledge:
   base_path: prospec/ai-knowledge
