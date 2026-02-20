@@ -18,6 +18,9 @@
 6. `~/.claude/projects/` 不存在時回傳空 Vec，不 panic
 7. 使用 `serde(default)` 處理缺失欄位（如 cache_read_input_tokens 為 0）
 8. timestamp 支援 ISO 8601 字串與 Unix ms 數字兩種格式（`deserialize_flexible_timestamp`）
+9. `SessionRecord` 包含 `uuid: Option<String>` 欄位，用於訊息層級去重
+10. `aggregate_usage()` 以 HashSet 追蹤已見 UUID，重複 UUID 的訊息僅計算一次（first-seen wins）
+11. 無 UUID 的訊息始終被包含（向後相容）
 
 **優先級：** 高
 
@@ -137,3 +140,4 @@
 | 2026-02-19 | 初次建立 — 新增 7 項需求 + 2 項修改 | build-rust-data-layer |
 | 2026-02-19 | REQ-DATA-001 §8 追加 — 彈性 timestamp 反序列化 | 1aa9a90 bug fix |
 | 2026-02-20 | REQ-DATA-006 擴充 — tray icon + 多視窗支援 | build-menubar-popover |
+| 2026-02-20 | REQ-DATA-001 §9-11 追加 — UUID 去重 + QuotaInfo IPC | fix-pricing-add-quota |

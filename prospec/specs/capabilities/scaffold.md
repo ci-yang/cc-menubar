@@ -70,7 +70,7 @@
 在 `src-tauri/src/models/pricing.rs` 實作 `PricingConfig`，內嵌 2026 年 2 月定價，及從任意 model ID 字串擷取模型系列的模糊匹配函式。
 
 **驗收條件：**
-1. `PricingConfig::default_config()` 回傳正確定價：Opus ($15/$75/$1.50/$18.75)、Sonnet ($3/$15/$0.30/$3.75)、Haiku ($1/$5/$0.10/$1.25)
+1. `PricingConfig::default_config()` 回傳正確定價：Opus ($5/$25/$0.50/$6.25)、Sonnet ($3/$15/$0.30/$3.75)、Haiku ($1/$5/$0.10/$1.25)
 2. 模糊匹配：含 "opus" 的 model ID → Opus 定價
 3. 未知模型 → 回傳 `None`
 4. 至少 3 個單元測試涵蓋上述場景
@@ -99,3 +99,4 @@
 | 日期 | 變更 | 來源 |
 |------|------|------|
 | 2026-02-18 | 初次建立 — 新增全部 6 項需求 | scaffold-tauri-app |
+| 2026-02-20 | REQ-SCAFFOLD-005 修正 — Opus 定價由 $15/$75 修正為 $5/$25 | fix-pricing-add-quota |
