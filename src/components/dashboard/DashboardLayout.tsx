@@ -4,6 +4,10 @@ import { QuickStatsRow } from "@/components/dashboard/QuickStatsRow";
 import { TokenTrend } from "@/components/dashboard/TokenTrend";
 import { ModelDistribution } from "@/components/dashboard/ModelDistribution";
 import { CostTracker } from "@/components/dashboard/CostTracker";
+import { WeeklyActivityHeatmap } from "@/components/dashboard/WeeklyActivityHeatmap";
+import { DailyTrend } from "@/components/dashboard/DailyTrend";
+import { CacheEfficiency } from "@/components/dashboard/CacheEfficiency";
+import { SessionStats } from "@/components/dashboard/SessionStats";
 
 const TABS = [
   { value: "overview", label: "Overview" },
@@ -53,7 +57,12 @@ export function DashboardLayout({
 
       <TabsContent value="activity" className="flex-1 overflow-y-auto p-5">
         <div className="flex flex-col gap-4">
-          <p className="text-muted-foreground">Activity widgets coming soon</p>
+          <WeeklyActivityHeatmap />
+          <DailyTrend />
+          <div className="grid grid-cols-2 gap-4">
+            <CacheEfficiency />
+            <SessionStats />
+          </div>
         </div>
       </TabsContent>
 
