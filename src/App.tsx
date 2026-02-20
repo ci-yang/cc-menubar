@@ -1,12 +1,18 @@
+import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { useTheme } from "@/hooks/useTheme";
+import PopoverView from "@/pages/PopoverView";
+import DashboardPage from "@/pages/DashboardPage";
 
 function App() {
   useTheme();
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background text-foreground">
-      <h1 className="text-2xl font-bold">cc-menubar</h1>
-    </main>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<PopoverView />} />
+        <Route path="/dashboard" element={<DashboardPage />} />
+      </Routes>
+    </BrowserRouter>
   );
 }
 
