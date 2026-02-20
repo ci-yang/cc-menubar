@@ -35,7 +35,7 @@
 
 **Rationale**: Claude Code 的使用資料包含專案路徑、session 內容摘要等敏感資訊，隱私保護是第一優先。
 
-**Enforcement**: Code review 檢查是否有 HTTP 外連請求（除自動更新檢查外）；CI 可加 network 隔離測試。
+**Enforcement**: Code review 檢查所有 HTTP 外連請求是否符合 C1（預設離線、opt-in 聯網僅限查詢帳戶用量/配額）。禁止上傳任何本地資料。CI 可加 network 隔離測試。
 
 ---
 
@@ -90,7 +90,7 @@
 
 ## Constraints
 
-- [ ] **C1: 零遠端資料傳輸** — 除自動更新檢查外，禁止任何網路請求發送使用者資料
+- [ ] **C1: 預設離線、選擇性聯網** — 預設不進行任何網路連線。使用者可在 Settings 中 opt-in 啟用聯網功能（如 Quota API 查詢、動態定價更新）。聯網時**僅查詢帳戶用量/配額資訊**，永不上傳本地使用資料或 session 內容
 - [ ] **C2: 不讀取對話內容** — 僅讀取統計資料（stats-cache.json, history.jsonl 的 metadata, facets），永不讀取 session 對話內容
 - [ ] **C3: 密鑰安全** — API key（如 Admin API key）必須存放在 macOS Keychain，禁止明文儲存
 - [ ] **C4: 前端不直接存取檔案系統** — 所有檔案 I/O 透過 Rust 端的 Tauri commands
@@ -117,4 +117,4 @@
 
 ---
 
-> Last updated: 2026-02-17
+> Last updated: 2026-02-20
