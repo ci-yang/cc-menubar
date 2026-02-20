@@ -5,6 +5,7 @@ import { render, screen } from "@testing-library/react";
 const mockUseQuickStats = vi.fn();
 const mockUseDailyStats = vi.fn();
 const mockUseCacheEfficiency = vi.fn();
+const mockUseQuotaInfo = vi.fn();
 
 vi.mock("@/hooks/useQuickStats", () => ({
   useQuickStats: () => mockUseQuickStats(),
@@ -14,6 +15,9 @@ vi.mock("@/hooks/useDailyStats", () => ({
 }));
 vi.mock("@/hooks/useCacheEfficiency", () => ({
   useCacheEfficiency: () => mockUseCacheEfficiency(),
+}));
+vi.mock("@/hooks/useQuotaInfo", () => ({
+  useQuotaInfo: () => mockUseQuotaInfo(),
 }));
 vi.mock("@/hooks/useStatsUpdated", () => ({
   useStatsUpdated: vi.fn(),
@@ -41,6 +45,7 @@ describe("PopoverView", () => {
     mockUseQuickStats.mockReturnValue(queryResult({ isLoading: true }));
     mockUseDailyStats.mockReturnValue(queryResult({ isLoading: true }));
     mockUseCacheEfficiency.mockReturnValue(queryResult({ isLoading: true }));
+    mockUseQuotaInfo.mockReturnValue(queryResult({ isLoading: true }));
 
     const { container } = render(<PopoverView />);
     // Loading state uses Skeleton components
@@ -52,6 +57,7 @@ describe("PopoverView", () => {
     mockUseQuickStats.mockReturnValue(queryResult({ isError: true }));
     mockUseDailyStats.mockReturnValue(queryResult({ isError: true }));
     mockUseCacheEfficiency.mockReturnValue(queryResult({ isError: true }));
+    mockUseQuotaInfo.mockReturnValue(queryResult({ isError: true }));
 
     render(<PopoverView />);
     expect(screen.getByText("Unable to load stats")).toBeInTheDocument();
@@ -72,6 +78,7 @@ describe("PopoverView", () => {
     );
     mockUseDailyStats.mockReturnValue(queryResult({ data: [] }));
     mockUseCacheEfficiency.mockReturnValue(queryResult({ data: [] }));
+    mockUseQuotaInfo.mockReturnValue(queryResult({ data: { available: false } }));
 
     render(<PopoverView />);
     expect(screen.getByText("No usage data yet")).toBeInTheDocument();
@@ -114,6 +121,9 @@ describe("PopoverView", () => {
         ],
       }),
     );
+    mockUseQuotaInfo.mockReturnValue(
+      queryResult({ data: { available: false } }),
+    );
 
     render(<PopoverView />);
     // Hero cost label always visible
@@ -130,10 +140,106 @@ describe("PopoverView", () => {
     expect(screen.getByText("Cache")).toBeInTheDocument();
   });
 
+  it("renders quota unavailable in loaded state", () => {
+    mockUseQuickStats.mockReturnValue(
+      queryResult({
+        data: {
+          todayTokens: 50_000,
+          todayCost: 5.25,
+          todaySessions: 3,
+          todayMessages: 10,
+          totalCost: 100.0,
+        },
+      }),
+    );
+    mockUseDailyStats.mockReturnValue(
+      queryResult({
+        data: [
+          { date: "2026-02-20", tokensByModel: {}, totalTokens: 50000, totalCost: 5.25 },
+        ],
+      }),
+    );
+    mockUseCacheEfficiency.mockReturnValue(queryResult({ data: [] }));
+    mockUseQuotaInfo.mockReturnValue(
+      queryResult({ data: { available: false } }),
+    );
+
+    render(<PopoverView />);
+    expect(screen.getByText("Quota unavailable")).toBeInTheDocument();
+  });
+
+  it("renders quota bars when available", () => {
+    mockUseQuickStats.mockReturnValue(
+      queryResult({
+        data: {
+          todayTokens: 50_000,
+          todayCost: 5.25,
+          todaySessions: 3,
+          todayMessages: 10,
+          totalCost: 100.0,
+        },
+      }),
+    );
+    mockUseDailyStats.mockReturnValue(
+      queryResult({
+        data: [
+          { date: "2026-02-20", tokensByModel: {}, totalTokens: 50000, totalCost: 5.25 },
+        ],
+      }),
+    );
+    mockUseCacheEfficiency.mockReturnValue(queryResult({ data: [] }));
+    mockUseQuotaInfo.mockReturnValue(
+      queryResult({
+        data: {
+          available: true,
+          sessionPct: 42,
+          sessionReset: "2h 15m",
+          weekAllPct: 85,
+          weekAllReset: "3d 12h",
+          weekSonnetPct: 96,
+          weekSonnetReset: "3d 12h",
+        },
+      }),
+    );
+
+    render(<PopoverView />);
+    expect(screen.getByText("QUOTA")).toBeInTheDocument();
+    expect(screen.getByText("Session")).toBeInTheDocument();
+    expect(screen.getByText("42%")).toBeInTheDocument();
+    expect(screen.getByText("85%")).toBeInTheDocument();
+    expect(screen.getByText("96%")).toBeInTheDocument();
+    expect(screen.queryByText("Quota unavailable")).not.toBeInTheDocument();
+  });
+
+  it("does not render quota section in empty state", () => {
+    mockUseQuickStats.mockReturnValue(
+      queryResult({
+        data: {
+          todayTokens: 0,
+          todayCost: 0,
+          todaySessions: 0,
+          todayMessages: 0,
+          totalCost: 0,
+        },
+      }),
+    );
+    mockUseDailyStats.mockReturnValue(queryResult({ data: [] }));
+    mockUseCacheEfficiency.mockReturnValue(queryResult({ data: [] }));
+    mockUseQuotaInfo.mockReturnValue(
+      queryResult({ data: { available: false } }),
+    );
+
+    render(<PopoverView />);
+    expect(screen.getByText("No usage data yet")).toBeInTheDocument();
+    expect(screen.queryByText("QUOTA")).not.toBeInTheDocument();
+    expect(screen.queryByText("Quota unavailable")).not.toBeInTheDocument();
+  });
+
   it("always renders header and footer", () => {
     mockUseQuickStats.mockReturnValue(queryResult({ isLoading: true }));
     mockUseDailyStats.mockReturnValue(queryResult({ isLoading: true }));
     mockUseCacheEfficiency.mockReturnValue(queryResult({ isLoading: true }));
+    mockUseQuotaInfo.mockReturnValue(queryResult({ isLoading: true }));
 
     render(<PopoverView />);
     expect(screen.getByText("CC Menubar")).toBeInTheDocument();

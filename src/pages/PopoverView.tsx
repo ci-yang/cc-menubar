@@ -1,10 +1,13 @@
 import { useQuickStats } from "@/hooks/useQuickStats";
 import { useDailyStats } from "@/hooks/useDailyStats";
 import { useCacheEfficiency } from "@/hooks/useCacheEfficiency";
+import { useQuotaInfo } from "@/hooks/useQuotaInfo";
 import { useStatsUpdated } from "@/hooks/useStatsUpdated";
 import { PopoverHeader } from "@/components/popover/PopoverHeader";
 import { HeroCost } from "@/components/popover/HeroCost";
 import { UsageTable } from "@/components/popover/UsageTable";
+import { QuotaSection } from "@/components/popover/QuotaSection";
+import { QuotaUnavailable } from "@/components/popover/QuotaUnavailable";
 import { SparklineRow } from "@/components/popover/SparklineRow";
 import { PopoverFooter } from "@/components/popover/PopoverFooter";
 import { EmptyState } from "@/components/popover/EmptyState";
@@ -42,6 +45,7 @@ export default function PopoverView() {
   const quickStats = useQuickStats();
   const dailyStats = useDailyStats(31);
   const cacheEfficiency = useCacheEfficiency();
+  const quotaInfo = useQuotaInfo();
 
   const isLoading =
     quickStats.isLoading || dailyStats.isLoading || cacheEfficiency.isLoading;
@@ -73,7 +77,7 @@ export default function PopoverView() {
     qs && isEmpty(qs.todayTokens, qs.todayCost, periodSum.tokens);
 
   return (
-    <main className="flex h-[360px] w-[480px] flex-col gap-2 bg-background p-3 px-4 text-foreground">
+    <main className="flex h-[440px] w-[480px] flex-col gap-2 bg-background p-3 px-4 text-foreground">
       {/* Header — always visible */}
       <PopoverHeader lastUpdated={qs ? new Date() : null} isUpdating={isFetching} />
 
@@ -108,6 +112,12 @@ export default function PopoverView() {
             ]}
             resetDays={daysUntilReset()}
           />
+          <Separator />
+          {quotaInfo.data?.available ? (
+            <QuotaSection quota={quotaInfo.data} />
+          ) : (
+            <QuotaUnavailable />
+          )}
           <Separator />
           <SparklineRow dailyCosts={dailyCosts} cacheRatio={cacheRatio} />
         </>
