@@ -47,13 +47,13 @@ function cn(...inputs: ClassValue[]): string
 
 ## Theme Variables
 
-### Project Custom Colors
+### Project Custom Colors (Developer Dark Slate Palette)
 
 | Variable | Light | Dark | Usage |
 |----------|-------|------|-------|
-| `--color-opus` | `oklch(0.546 0.245 292.608)` | `oklch(0.696 0.245 292.608)` | Opus model (purple) |
-| `--color-sonnet` | `oklch(0.546 0.245 264.376)` | `oklch(0.696 0.245 264.376)` | Sonnet model (blue) |
-| `--color-haiku` | `oklch(0.546 0.245 152.535)` | `oklch(0.696 0.245 152.535)` | Haiku model (green) |
+| `--color-opus` | `oklch(0.606 0.25 292.717)` | `oklch(0.702 0.183 293.541)` | Opus model (purple) |
+| `--color-sonnet` | `oklch(0.623 0.214 259.815)` | `oklch(0.718 0.165 254.624)` | Sonnet model (blue) |
+| `--color-haiku` | `oklch(0.696 0.17 162.48)` | `oklch(0.765 0.177 163.223)` | Haiku model (green) |
 
 ### Chart Colors
 
@@ -78,5 +78,5 @@ Full set: background, foreground, card, popover, primary, secondary, muted, acce
 
 ## Tests
 
-No independent unit tests in S1 (partial UI scope). Visual verification via `pnpm build:fe` type-checking.
-Future: S3 should add Vitest tests for useTheme (mock matchMedia).
+No independent unit tests for useTheme (visual verification via `pnpm build:fe`).
+Theme colors validated visually through popover component rendering in S3.

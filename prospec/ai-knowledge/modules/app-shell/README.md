@@ -6,10 +6,13 @@
 
 - Initialize Tauri application with `tauri::Builder`
 - Register `AppState` as Tauri managed state (Mutex-protected)
-- Register 6 IPC command handlers via `invoke_handler`
-- Execute startup initialization in `setup()` hook: parse sessions, read stats cache, start watcher
-- Configure Tauri window (400x600, devUrl, frontendDist)
+- Register 7 IPC command handlers via `invoke_handler` (6 from commands + `open_dashboard`)
+- Build system tray icon with `TrayIconBuilder` (tooltip, click toggle, position calculation)
+- Manage popover window: toggle visibility, blur-to-hide, dynamic positioning
+- Manage dashboard window: create or focus 800×600 resizable window
+- Execute startup initialization in `setup()` hook: parse sessions, read stats cache, build tray, start watcher
 - Mount React root with StrictMode and QueryClientProvider
+- Configure React Router: `/` → PopoverView, `/dashboard` → DashboardPage
 - Re-export `models`, `commands`, and `watcher` modules
 
 ## Key Files
@@ -19,12 +22,12 @@
 | File | Purpose | Lines |
 |------|---------|-------|
 | `src-tauri/src/main.rs` | Rust entry point — calls `cc_menubar::run()` | 6 |
-| `src-tauri/src/lib.rs` | Tauri builder with AppState, IPC handlers, setup hook, watcher | 52 |
+| `src-tauri/src/lib.rs` | Tauri builder with tray icon, popover/dashboard window mgmt, IPC handlers, setup hook | 170 |
 | `src-tauri/Cargo.toml` | Rust dependencies and features | 25 |
 | `src-tauri/tauri.conf.json` | Tauri window/build/security configuration | 32 |
 | `src-tauri/build.rs` | Tauri build script (`tauri_build::build()`) | 3 |
 | `src/main.tsx` | React root mount with QueryClientProvider | 15 |
-| `src/App.tsx` | Root component — useTheme + placeholder UI | 13 |
+| `src/App.tsx` | Root component — useTheme + React Router (/, /dashboard) | 20 |
 | `index.html` | Vite HTML entry point | 12 |
 | `tsconfig.json` | TypeScript strict config with `@/*` path aliases | 24 |
 | `package.json` | Frontend dependencies and npm scripts | 42 |
@@ -48,41 +51,57 @@ pub mod watcher;      // File system watcher
 ```
 run() →
   1. manage(Mutex::new(AppState::new()))     // Register state with default pricing
-  2. invoke_handler([6 IPC commands])         // Register IPC endpoints
+  2. invoke_handler([7 IPC commands])         // Register IPC endpoints
   3. setup() →
      a. scan_all_sessions()                   // Find all .jsonl files
      b. parse_all_sessions()                  // Extract assistant messages
      c. aggregate_usage()                     // Group by day/model/session
      d. read_stats_cache().ok()               // Optional supplementary data
-     e. start_watcher(app.handle())           // Background file monitoring
-  4. run(generate_context!())                 // Start event loop
+     e. TrayIconBuilder::with_id("main-tray") // Build system tray icon
+     f. start_watcher(app.handle())           // Background file monitoring
+  4. on_window_event() →
+     - Hide "main" popover on blur (Focused(false))
+  5. run(generate_context!())                 // Start event loop
 ```
 
 ### Registered IPC Commands
 
-| Command | Module |
-|---------|--------|
-| `get_quick_stats` | `commands::ipc` |
-| `get_daily_stats` | `commands::ipc` |
-| `get_model_usage` | `commands::ipc` |
-| `get_hour_heatmap` | `commands::ipc` |
-| `get_session_overview` | `commands::ipc` |
-| `get_cache_efficiency` | `commands::ipc` |
+| Command | Module | Added in |
+|---------|--------|----------|
+| `get_quick_stats` | `commands::ipc` | S2 |
+| `get_daily_stats` | `commands::ipc` | S2 |
+| `get_model_usage` | `commands::ipc` | S2 |
+| `get_hour_heatmap` | `commands::ipc` | S2 |
+| `get_session_overview` | `commands::ipc` | S2 |
+| `get_cache_efficiency` | `commands::ipc` | S2 |
+| `open_dashboard` | `lib.rs` | S3 |
+
+### Tray Icon & Window Management (lib.rs)
+
+```rust
+pub fn calc_popover_position(cursor_x: f64, cursor_y: f64, win_width: u32) -> (i32, i32)
+fn open_dashboard(app: AppHandle) -> Result<(), String>  // #[tauri::command]
+```
+
+- Tray icon: `icon_as_template(true)`, left-click toggles popover
+- Popover: window "main", dynamic positioning centered on cursor
+- Dashboard: window "dashboard", 800×600 resizable, route `/dashboard`
+- Blur-hide: `on_window_event` hides popover on focus loss
 
 ### React Side
 
 ```typescript
 // main.tsx — no exports, side-effect only (mounts React root)
 // App.tsx
-function App(): JSX.Element  // Root component
+function App(): JSX.Element  // useTheme + React Router (/, /dashboard)
 ```
 
 ### Tauri Configuration (tauri.conf.json)
 
 | Setting | Value | Purpose |
 |---------|-------|---------|
-| `app.windows[0].width` | 400 | Menubar popover width |
-| `app.windows[0].height` | 600 | Menubar popover height |
+| `app.windows[0].width` | 480 | Popover width (repositioned dynamically) |
+| `app.windows[0].height` | 360 | Popover height |
 | `build.beforeDevCommand` | `pnpm dev:fe` | Start Vite dev server |
 | `build.devUrl` | `http://localhost:5173` | Dev server URL |
 | `build.frontendDist` | `../dist` | Production build output |
@@ -107,17 +126,21 @@ function App(): JSX.Element  // Root component
 - **Lock dropped before watcher**: Setup drops the AppState lock before calling `start_watcher()` to avoid deadlock (watcher also needs the lock)
 - **`withGlobalTauri: true`**: Simplifies IPC access from React and enables DevTools console testing
 - **QueryClient at root**: Initialized once in main.tsx, available to all components via context
-- **400x600 window**: Sized for menubar popover; will be reconfigured in S3 for actual popover behavior
+- **Tray icon click toggle**: Left-click toggles popover; `calc_popover_position()` centers window on cursor for natural menubar UX
+- **Blur-to-hide**: `on_window_event` hides popover on focus loss; `open_dashboard` explicitly hides popover before creating/focusing dashboard
 
 ## Dependencies
 
-- **Internal**: `commands` (IPC commands + AppState), `models` (re-exported), `watcher` (file monitoring), `theme` (used by App.tsx)
+- **Internal**: `commands` (IPC commands + AppState), `models` (re-exported), `watcher` (file monitoring), `theme` (used by App.tsx), `popover` (PopoverView/DashboardPage pages)
 - **External crates**: `tauri` (with tray-icon feature), `tauri-build`
-- **External packages**: `react`, `react-dom`, `@tanstack/react-query`, `@vitejs/plugin-react`, `vite`, `typescript`
+- **External packages**: `react`, `react-dom`, `react-router-dom`, `@tanstack/react-query`, `@vitejs/plugin-react`, `vite`, `typescript`
 - **Depended on by**: None (root module)
 
-## Future Changes (S3+)
+## Tests
 
-- S3: Reconfigure window for menubar popover behavior (borderless, pinned to tray)
-- S3: Add tray icon setup in `lib.rs`
-- S3: Frontend will call IPC commands and display data
+| Test | What it verifies |
+|------|-----------------|
+| `popover_centered_on_cursor` | Standard position calculation |
+| `popover_handles_edge_left` | Negative X for left-edge clicks |
+| `popover_handles_fractional_cursor` | HiDPI fractional coordinates |
+| `popover_zero_width_window` | Edge case: zero-width window |

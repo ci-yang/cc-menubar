@@ -17,6 +17,10 @@ watcher:
   path: src-tauri/src/watcher.rs
   depends_on: [commands]
 
+popover:
+  path: src/components/popover/, src/pages/, src/hooks/, src/types/, src/lib/
+  depends_on: [theme, commands]
+
 app-shell:
-  path: src-tauri/src/lib.rs
-  depends_on: [models, commands, watcher, theme]
+  path: src-tauri/src/lib.rs, src/App.tsx, src/main.tsx
+  depends_on: [models, commands, watcher, theme, popover]
