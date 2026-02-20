@@ -117,6 +117,16 @@ mod tests {
     }
 
     #[test]
+    fn get_pricing_sonnet_4_6() {
+        let config = PricingConfig::default_config();
+        let pricing = config.get_pricing("claude-sonnet-4-6").unwrap();
+        assert_eq!(pricing.input, 3.0);
+        assert_eq!(pricing.output, 15.0);
+        assert_eq!(pricing.cache_read, 0.30);
+        assert_eq!(pricing.cache_write, 3.75);
+    }
+
+    #[test]
     fn get_pricing_unknown_model() {
         let config = PricingConfig::default_config();
         assert!(config.get_pricing("gpt-4o").is_none());

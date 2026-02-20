@@ -72,6 +72,11 @@ fn collect_jsonl_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
+            // Skip subagents/ directories — parent session usage already includes
+            // sub-agent token consumption; scanning these causes double-counting.
+            if path.file_name().and_then(|n| n.to_str()) == Some("subagents") {
+                continue;
+            }
             collect_jsonl_files(&path, out);
         } else if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
             out.push(path);
@@ -234,18 +239,76 @@ mod tests {
     }
 
     #[test]
-    fn scan_sessions_finds_jsonl_recursively() {
+    fn scan_sessions_finds_jsonl_recursively_but_skips_subagents() {
         let tmp = TempDir::new().unwrap();
-        let sub = tmp.path().join("project-a").join("session-1");
-        fs::create_dir_all(&sub).unwrap();
+        let session_dir = tmp.path().join("project-a").join("session-1");
+        let subagents_dir = session_dir.join("subagents");
+        fs::create_dir_all(&subagents_dir).unwrap();
 
-        fs::File::create(sub.join("abc.jsonl")).unwrap();
-        fs::File::create(sub.join("readme.md")).unwrap();
+        // Top-level and nested session files — should be found
+        fs::File::create(session_dir.join("abc.jsonl")).unwrap();
         fs::File::create(tmp.path().join("top.jsonl")).unwrap();
+        // Non-jsonl file — should be ignored
+        fs::File::create(session_dir.join("readme.md")).unwrap();
+        // Sub-agent file — should be EXCLUDED
+        fs::File::create(subagents_dir.join("agent-xyz.jsonl")).unwrap();
 
         let paths = scan_sessions_in(tmp.path());
         assert_eq!(paths.len(), 2);
         assert!(paths.iter().all(|p| p.extension().unwrap() == "jsonl"));
+        // Verify none of the returned paths are under subagents/
+        assert!(!paths
+            .iter()
+            .any(|p| p.to_str().unwrap().contains("subagents")));
+    }
+
+    #[test]
+    fn scan_sessions_skips_subagents_directory() {
+        let tmp = TempDir::new().unwrap();
+        // Simulate: project/session-abc/main.jsonl (top-level — include)
+        //           project/session-abc/subagents/agent-001.jsonl (sub-agent — exclude)
+        //           project/session-abc/subagents/agent-002.jsonl (sub-agent — exclude)
+        //           project/session-abc/other-dir/extra.jsonl (other nested — include)
+        let session = tmp.path().join("project").join("session-abc");
+        let subagents = session.join("subagents");
+        let other = session.join("other-dir");
+        fs::create_dir_all(&subagents).unwrap();
+        fs::create_dir_all(&other).unwrap();
+
+        fs::File::create(session.join("main.jsonl")).unwrap();
+        fs::File::create(subagents.join("agent-001.jsonl")).unwrap();
+        fs::File::create(subagents.join("agent-002.jsonl")).unwrap();
+        fs::File::create(other.join("extra.jsonl")).unwrap();
+
+        let paths = scan_sessions_in(tmp.path());
+        // Only main.jsonl + extra.jsonl — subagents excluded
+        assert_eq!(paths.len(), 2);
+        let names: Vec<&str> = paths
+            .iter()
+            .map(|p| p.file_name().unwrap().to_str().unwrap())
+            .collect();
+        assert!(names.contains(&"main.jsonl"));
+        assert!(names.contains(&"extra.jsonl"));
+        assert!(!names.contains(&"agent-001.jsonl"));
+        assert!(!names.contains(&"agent-002.jsonl"));
+    }
+
+    #[test]
+    fn scan_sessions_handles_empty_subagents_directory() {
+        let tmp = TempDir::new().unwrap();
+        let session = tmp.path().join("project").join("session-def");
+        let subagents = session.join("subagents");
+        fs::create_dir_all(&subagents).unwrap();
+
+        fs::File::create(session.join("data.jsonl")).unwrap();
+        // subagents/ exists but is empty
+
+        let paths = scan_sessions_in(tmp.path());
+        assert_eq!(paths.len(), 1);
+        assert_eq!(
+            paths[0].file_name().unwrap().to_str().unwrap(),
+            "data.jsonl"
+        );
     }
 
     #[test]
@@ -457,6 +520,48 @@ mod tests {
         // Both messages counted: 200 input, 400 output
         assert_eq!(opus.input_tokens, 200);
         assert_eq!(opus.output_tokens, 400);
+    }
+
+    #[test]
+    fn subagents_excluded_from_full_pipeline() {
+        // Integration test: scan → parse → aggregate pipeline excludes sub-agent files.
+        // Parent session has 100 input tokens.
+        // Sub-agent file has 100 input tokens (which would be double-counted).
+        let tmp = TempDir::new().unwrap();
+        let session_dir = tmp.path().join("project-x").join("session-1");
+        let subagents_dir = session_dir.join("subagents");
+        fs::create_dir_all(&subagents_dir).unwrap();
+
+        // Parent session file — should be parsed
+        write_jsonl(
+            &session_dir,
+            "session-1.jsonl",
+            &[
+                r#"{"type":"assistant","timestamp":1739836800000,"sessionId":"s1","uuid":"msg-1","message":{"model":"claude-opus-4-6","usage":{"input_tokens":100,"output_tokens":200}}}"#,
+            ],
+        );
+
+        // Sub-agent file — should be EXCLUDED by collect_jsonl_files
+        write_jsonl(
+            &subagents_dir,
+            "agent-abc.jsonl",
+            &[
+                r#"{"type":"assistant","timestamp":1739836801000,"sessionId":"s1-sub","uuid":"msg-2","isSidechain":true,"parentUuid":"msg-1","message":{"model":"claude-opus-4-6","usage":{"input_tokens":100,"output_tokens":200}}}"#,
+            ],
+        );
+
+        // Full pipeline: scan → parse → aggregate
+        let paths = scan_sessions_in(tmp.path());
+        assert_eq!(paths.len(), 1, "should only find parent session file");
+
+        let messages = parse_all_sessions(&paths);
+        assert_eq!(messages.len(), 1, "should only parse parent message");
+
+        let agg = aggregate_usage(&messages);
+        let opus = agg.by_model.get("claude-opus-4-6").unwrap();
+        // Without fix: 200 input (parent + sub-agent). With fix: 100 input (parent only).
+        assert_eq!(opus.input_tokens, 100);
+        assert_eq!(opus.output_tokens, 200);
     }
 
     #[test]
