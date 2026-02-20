@@ -23,10 +23,15 @@ pub struct SessionRecord {
     #[serde(default)]
     pub session_id: Option<String>,
 
-    /// Unique identifier for this record, used for deduplication across
-    /// parent/sub-agent session files that may contain overlapping messages.
+    /// Unique identifier for this record (per-JSONL-line, NOT per-API-response).
+    /// Note: NOT suitable as primary dedup key — use `message.id` + `request_id` instead.
     #[serde(default)]
     pub uuid: Option<String>,
+
+    /// API request identifier. Combined with `message.id` forms the cross-file
+    /// dedup key `{message.id}:{request_id}` (matching ccusage's approach).
+    #[serde(default)]
+    pub request_id: Option<String>,
 
     /// UUID of the parent message that spawned this sub-agent task.
     /// Present on sub-agent records; `None` for top-level messages.
@@ -47,6 +52,11 @@ pub struct SessionRecord {
 /// Intentionally excludes `content` to comply with Constitution C2.
 #[derive(Debug, Deserialize)]
 pub struct AssistantMessage {
+    /// API message identifier (e.g. "msg_01ABCdef...").
+    /// Used with `SessionRecord::request_id` for cross-file deduplication.
+    #[serde(default)]
+    pub id: Option<String>,
+
     /// Model identifier, e.g. "claude-opus-4-6".
     #[serde(default)]
     pub model: Option<String>,
@@ -179,14 +189,16 @@ mod tests {
     #[test]
     fn deserialize_real_jsonl_line() {
         // Exact format from a real Claude Code session JSONL
-        let json = r#"{"parentUuid":"a9dc","isSidechain":false,"userType":"external","cwd":"/tmp","sessionId":"06cd79ba","version":"2.1.29","message":{"model":"claude-opus-4-5-20251101","id":"msg_01","type":"message","role":"assistant","content":[{"type":"text","text":"hi"}],"stop_reason":null,"usage":{"input_tokens":3,"cache_creation_input_tokens":47086,"cache_read_input_tokens":0,"output_tokens":10,"service_tier":"standard"}},"type":"assistant","uuid":"c74f","timestamp":"2026-02-04T13:03:26.624Z"}"#;
+        let json = r#"{"parentUuid":"a9dc","isSidechain":false,"userType":"external","cwd":"/tmp","sessionId":"06cd79ba","requestId":"req_01xyz","version":"2.1.29","message":{"model":"claude-opus-4-5-20251101","id":"msg_01","type":"message","role":"assistant","content":[{"type":"text","text":"hi"}],"stop_reason":null,"usage":{"input_tokens":3,"cache_creation_input_tokens":47086,"cache_read_input_tokens":0,"output_tokens":10,"service_tier":"standard"}},"type":"assistant","uuid":"c74f","timestamp":"2026-02-04T13:03:26.624Z"}"#;
 
         let record: SessionRecord = serde_json::from_str(json).expect("parse failed");
         assert_eq!(record.record_type, "assistant");
         assert!(record.timestamp > 0);
         assert_eq!(record.uuid.as_deref(), Some("c74f"));
+        assert_eq!(record.request_id.as_deref(), Some("req_01xyz"));
 
         let msg = record.message.expect("message missing");
+        assert_eq!(msg.id.as_deref(), Some("msg_01"));
         assert_eq!(msg.model.as_deref(), Some("claude-opus-4-5-20251101"));
 
         let usage = msg.usage.expect("usage missing");
@@ -333,6 +345,7 @@ mod tests {
             "type": "assistant",
             "timestamp": "2026-02-04T13:03:26.624Z",
             "sessionId": "abc-123",
+            "requestId": "req_abc",
             "parentUuid": "xyz",
             "isSidechain": false,
             "version": "2.1.29",
@@ -355,8 +368,10 @@ mod tests {
         let record: SessionRecord = serde_json::from_str(json).expect("parse failed");
         assert_eq!(record.parent_uuid.as_deref(), Some("xyz"));
         assert_eq!(record.is_sidechain, Some(false));
+        assert_eq!(record.request_id.as_deref(), Some("req_abc"));
 
         let msg = record.message.expect("message missing");
+        assert_eq!(msg.id.as_deref(), Some("msg_xyz"));
         assert_eq!(msg.model.as_deref(), Some("claude-opus-4-6"));
 
         let usage = msg.usage.expect("usage missing");

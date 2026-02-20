@@ -252,7 +252,7 @@ mod tests {
                 cache_read_input_tokens: cache_read,
                 cache_creation_input_tokens: cache_write,
             },
-            uuid: None,
+            dedup_key: None,
         }
     }
 

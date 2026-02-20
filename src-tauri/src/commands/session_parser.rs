@@ -14,8 +14,11 @@ pub struct ParsedMessage {
     pub session_id: String,
     pub model: String,
     pub usage: TokenUsage,
-    /// Unique message identifier for deduplication across overlapping session files.
-    pub uuid: Option<String>,
+    /// Deduplication key derived from `{message.id}:{requestId}`.
+    /// The same API response can appear in multiple session files
+    /// (e.g. across project directories), and this key identifies them.
+    /// Falls back to `uuid` when messageId or requestId is missing.
+    pub dedup_key: Option<String>,
 }
 
 /// Aggregated usage data across all sessions, organized by multiple dimensions.
@@ -114,6 +117,8 @@ pub fn parse_session_file(path: &Path) -> Vec<ParsedMessage> {
         let Some(msg) = record.message else {
             continue;
         };
+        // Extract message.id before partial move of msg fields
+        let message_id = msg.id;
         let Some(model) = msg.model else {
             continue;
         };
@@ -122,12 +127,20 @@ pub fn parse_session_file(path: &Path) -> Vec<ParsedMessage> {
         };
         let session_id = record.session_id.unwrap_or_default();
 
+        // Dedup key: prefer messageId:requestId (catches cross-file duplicates
+        // where the same API response appears in multiple project directories).
+        // Falls back to uuid for older records missing these fields.
+        let dedup_key = match (message_id.as_ref(), record.request_id.as_ref()) {
+            (Some(mid), Some(rid)) => Some(format!("{}:{}", mid, rid)),
+            _ => record.uuid,
+        };
+
         messages.push(ParsedMessage {
             timestamp: record.timestamp,
             session_id,
             model,
             usage,
-            uuid: record.uuid,
+            dedup_key,
         });
     }
 
@@ -146,18 +159,19 @@ pub fn parse_all_sessions(paths: &[PathBuf]) -> Vec<ParsedMessage> {
 
 /// Aggregate parsed messages into per-day, per-model, and per-session dimensions.
 ///
-/// Messages with duplicate UUIDs are deduplicated (first-seen wins).
-/// Messages without a UUID are always included (backward compatibility).
+/// Messages are deduplicated by their `dedup_key` (derived from `messageId:requestId`).
+/// This catches the same API response appearing in multiple session files across
+/// project directories. Messages without a dedup key are always included.
 pub fn aggregate_usage(messages: &[ParsedMessage]) -> SessionAggregates {
     let mut daily: HashMap<String, HashMap<String, TokenUsage>> = HashMap::new();
     let mut by_model: HashMap<String, TokenUsage> = HashMap::new();
     let mut session_counts: HashMap<String, u64> = HashMap::new();
-    let mut seen_uuids: HashSet<String> = HashSet::new();
+    let mut seen_keys: HashSet<String> = HashSet::new();
 
     for msg in messages {
-        // UUID-based deduplication: skip if we've already seen this UUID
-        if let Some(ref uuid) = msg.uuid {
-            if !seen_uuids.insert(uuid.clone()) {
+        // Dedup by messageId:requestId key — skip if already seen
+        if let Some(ref key) = msg.dedup_key {
+            if !seen_keys.insert(key.clone()) {
                 continue; // Duplicate — skip
             }
         }
@@ -358,21 +372,26 @@ mod tests {
     }
 
     #[test]
-    fn parse_session_file_extracts_uuid() {
+    fn parse_session_file_computes_dedup_key_from_message_id_and_request_id() {
         let tmp = TempDir::new().unwrap();
         let path = write_jsonl(
             tmp.path(),
-            "uuid.jsonl",
+            "dedup.jsonl",
             &[
-                r#"{"type":"assistant","timestamp":1759331102535,"sessionId":"s1","uuid":"abcd-1234","message":{"model":"claude-opus-4-6","usage":{"input_tokens":10,"output_tokens":20}}}"#,
-                r#"{"type":"assistant","timestamp":1759331103000,"sessionId":"s1","message":{"model":"claude-sonnet-4-5","usage":{"input_tokens":5,"output_tokens":15}}}"#,
+                // Has both message.id and requestId → dedup_key = "msg_01:req_01"
+                r#"{"type":"assistant","timestamp":1759331102535,"sessionId":"s1","requestId":"req_01","message":{"id":"msg_01","model":"claude-opus-4-6","usage":{"input_tokens":10,"output_tokens":20}}}"#,
+                // Missing requestId → falls back to uuid
+                r#"{"type":"assistant","timestamp":1759331103000,"sessionId":"s1","uuid":"abcd-1234","message":{"model":"claude-sonnet-4-5","usage":{"input_tokens":5,"output_tokens":15}}}"#,
+                // Missing both → dedup_key is None
+                r#"{"type":"assistant","timestamp":1759331104000,"sessionId":"s1","message":{"model":"claude-haiku-4-5","usage":{"input_tokens":1,"output_tokens":2}}}"#,
             ],
         );
 
         let messages = parse_session_file(&path);
-        assert_eq!(messages.len(), 2);
-        assert_eq!(messages[0].uuid.as_deref(), Some("abcd-1234"));
-        assert!(messages[1].uuid.is_none());
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[0].dedup_key.as_deref(), Some("msg_01:req_01"));
+        assert_eq!(messages[1].dedup_key.as_deref(), Some("abcd-1234"));
+        assert!(messages[2].dedup_key.is_none());
     }
 
     #[test]
@@ -388,7 +407,7 @@ mod tests {
                     cache_read_input_tokens: 0,
                     cache_creation_input_tokens: 0,
                 },
-                uuid: None,
+                dedup_key: Some("msg_a:req_a".to_string()),
             },
             ParsedMessage {
                 timestamp: 1739836800000 + 3600_000, // same day, 1 hour later
@@ -400,7 +419,7 @@ mod tests {
                     cache_read_input_tokens: 0,
                     cache_creation_input_tokens: 0,
                 },
-                uuid: None,
+                dedup_key: Some("msg_b:req_b".to_string()),
             },
             ParsedMessage {
                 timestamp: 1739836800000, // same day, different model
@@ -412,7 +431,7 @@ mod tests {
                     cache_read_input_tokens: 0,
                     cache_creation_input_tokens: 0,
                 },
-                uuid: None,
+                dedup_key: Some("msg_c:req_c".to_string()),
             },
         ];
 
@@ -437,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn aggregate_usage_deduplicates_by_uuid() {
+    fn aggregate_usage_deduplicates_by_dedup_key() {
         let messages = vec![
             ParsedMessage {
                 timestamp: 1739836800000,
@@ -449,9 +468,9 @@ mod tests {
                     cache_read_input_tokens: 0,
                     cache_creation_input_tokens: 0,
                 },
-                uuid: Some("uuid-1".to_string()),
+                dedup_key: Some("msg_01:req_01".to_string()),
             },
-            // Duplicate of the first message (same UUID)
+            // Same API response in a different project directory (same dedup key)
             ParsedMessage {
                 timestamp: 1739836800000,
                 session_id: "s1".to_string(),
@@ -462,9 +481,9 @@ mod tests {
                     cache_read_input_tokens: 0,
                     cache_creation_input_tokens: 0,
                 },
-                uuid: Some("uuid-1".to_string()),
+                dedup_key: Some("msg_01:req_01".to_string()),
             },
-            // Different UUID — should be counted
+            // Different API response — should be counted
             ParsedMessage {
                 timestamp: 1739836801000,
                 session_id: "s1".to_string(),
@@ -475,19 +494,19 @@ mod tests {
                     cache_read_input_tokens: 0,
                     cache_creation_input_tokens: 0,
                 },
-                uuid: Some("uuid-2".to_string()),
+                dedup_key: Some("msg_02:req_02".to_string()),
             },
         ];
 
         let agg = aggregate_usage(&messages);
         let opus = agg.by_model.get("claude-opus-4-6").unwrap();
-        // Only uuid-1 (once) + uuid-2 = 150 input, 300 output
+        // msg_01:req_01 counted once + msg_02:req_02 = 150 input, 300 output
         assert_eq!(opus.input_tokens, 150);
         assert_eq!(opus.output_tokens, 300);
     }
 
     #[test]
-    fn aggregate_usage_no_uuid_messages_always_included() {
+    fn aggregate_usage_no_dedup_key_messages_always_included() {
         let messages = vec![
             ParsedMessage {
                 timestamp: 1739836800000,
@@ -499,7 +518,7 @@ mod tests {
                     cache_read_input_tokens: 0,
                     cache_creation_input_tokens: 0,
                 },
-                uuid: None, // No UUID — always included
+                dedup_key: None, // No dedup key — always included
             },
             ParsedMessage {
                 timestamp: 1739836801000,
@@ -511,7 +530,7 @@ mod tests {
                     cache_read_input_tokens: 0,
                     cache_creation_input_tokens: 0,
                 },
-                uuid: None, // No UUID — always included (even if same data)
+                dedup_key: None, // No dedup key — always included (even if same data)
             },
         ];
 
@@ -537,7 +556,7 @@ mod tests {
             &session_dir,
             "session-1.jsonl",
             &[
-                r#"{"type":"assistant","timestamp":1739836800000,"sessionId":"s1","uuid":"msg-1","message":{"model":"claude-opus-4-6","usage":{"input_tokens":100,"output_tokens":200}}}"#,
+                r#"{"type":"assistant","timestamp":1739836800000,"sessionId":"s1","requestId":"req_1","message":{"id":"msg_01","model":"claude-opus-4-6","usage":{"input_tokens":100,"output_tokens":200}}}"#,
             ],
         );
 
@@ -546,7 +565,7 @@ mod tests {
             &subagents_dir,
             "agent-abc.jsonl",
             &[
-                r#"{"type":"assistant","timestamp":1739836801000,"sessionId":"s1-sub","uuid":"msg-2","isSidechain":true,"parentUuid":"msg-1","message":{"model":"claude-opus-4-6","usage":{"input_tokens":100,"output_tokens":200}}}"#,
+                r#"{"type":"assistant","timestamp":1739836801000,"sessionId":"s1-sub","requestId":"req_2","isSidechain":true,"parentUuid":"msg-1","message":{"id":"msg_02","model":"claude-opus-4-6","usage":{"input_tokens":100,"output_tokens":200}}}"#,
             ],
         );
 
@@ -560,6 +579,37 @@ mod tests {
         let agg = aggregate_usage(&messages);
         let opus = agg.by_model.get("claude-opus-4-6").unwrap();
         // Without fix: 200 input (parent + sub-agent). With fix: 100 input (parent only).
+        assert_eq!(opus.input_tokens, 100);
+        assert_eq!(opus.output_tokens, 200);
+    }
+
+    #[test]
+    fn cross_project_dedup_by_message_id_request_id() {
+        // The same API response appears in two different project directories.
+        // messageId:requestId dedup should count it only once.
+        let tmp = TempDir::new().unwrap();
+        let proj_a = tmp.path().join("project-a");
+        let proj_b = tmp.path().join("project-b");
+        fs::create_dir_all(&proj_a).unwrap();
+        fs::create_dir_all(&proj_b).unwrap();
+
+        let shared_record = r#"{"type":"assistant","timestamp":1739836800000,"sessionId":"s1","requestId":"req_01","message":{"id":"msg_01","model":"claude-opus-4-6","usage":{"input_tokens":100,"output_tokens":200}}}"#;
+        // Same API response in project-a
+        write_jsonl(&proj_a, "session.jsonl", &[shared_record]);
+        // Same API response duplicated in project-b
+        write_jsonl(&proj_b, "session.jsonl", &[shared_record]);
+
+        let paths = scan_sessions_in(tmp.path());
+        assert_eq!(paths.len(), 2, "should find both session files");
+
+        let messages = parse_all_sessions(&paths);
+        assert_eq!(messages.len(), 2, "both records parsed before dedup");
+        // Both should have the same dedup key
+        assert_eq!(messages[0].dedup_key, messages[1].dedup_key);
+
+        let agg = aggregate_usage(&messages);
+        let opus = agg.by_model.get("claude-opus-4-6").unwrap();
+        // Should be counted only ONCE despite appearing in two files
         assert_eq!(opus.input_tokens, 100);
         assert_eq!(opus.output_tokens, 200);
     }

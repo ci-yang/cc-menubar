@@ -156,7 +156,7 @@ mod tests {
                 cache_read_input_tokens: cache_read,
                 cache_creation_input_tokens: cache_write,
             },
-            uuid: None,
+            dedup_key: None,
         }
     }
 
@@ -171,7 +171,7 @@ mod tests {
                 cache_read_input_tokens: 0,
                 cache_creation_input_tokens: 0,
             },
-            uuid: None,
+            dedup_key: None,
         }
     }
 
@@ -270,7 +270,7 @@ mod tests {
                 cache_read_input_tokens: 0,
                 cache_creation_input_tokens: 0,
             },
-            uuid: None,
+            dedup_key: None,
         };
 
         let results = calculate_model_costs(&[msg], &config);
@@ -381,7 +381,7 @@ mod tests {
                     cache_read_input_tokens: 0,
                     cache_creation_input_tokens: 0,
                 },
-                uuid: None,
+                dedup_key: None,
             },
         ];
 
