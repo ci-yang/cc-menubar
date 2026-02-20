@@ -94,7 +94,7 @@
 ### REQ-DATA-006：AppState 與 Tauri 整合
 
 **描述：**
-定義 `AppState`（含解析後的 session 聚合資料 + PricingConfig + 可選 StatsCache），在 Tauri Builder 中註冊 state 與所有 IPC commands。
+定義 `AppState`（含解析後的 session 聚合資料 + PricingConfig + 可選 StatsCache），在 Tauri Builder 中註冊 state 與所有 IPC commands。建立 tray icon，主視窗改為 popover 模式，支援動態建立 dashboard 視窗。
 
 **驗收條件：**
 1. `AppState` 使用 `Mutex` 保護共享狀態
@@ -102,8 +102,15 @@
 3. 啟動時 `setup()` hook 自動解析所有 session JSONL 填入 AppState
 4. Session 解析失敗時 AppState 使用空資料（不 crash）
 5. stats-cache.json 讀取失敗時 graceful fallback（stats 部分為 None）
+6. Tauri builder 額外註冊 `show_popover`、`open_dashboard` IPC 指令
+7. 建立 tray icon，主視窗改為 popover 模式（480x360 無邊框）
+8. 支援動態建立 dashboard 視窗（800x600 可調整大小）
 
 **優先級：** 高
+
+**Modified by**: build-menubar-popover (2026-02-20)
+**Before**: 6 IPC commands, single window 400x600
+**After**: 8 IPC commands, tray icon + popover + dynamic dashboard window
 
 ---
 
@@ -129,3 +136,4 @@
 |------|------|------|
 | 2026-02-19 | 初次建立 — 新增 7 項需求 + 2 項修改 | build-rust-data-layer |
 | 2026-02-19 | REQ-DATA-001 §8 追加 — 彈性 timestamp 反序列化 | 1aa9a90 bug fix |
+| 2026-02-20 | REQ-DATA-006 擴充 — tray icon + 多視窗支援 | build-menubar-popover |
