@@ -11,6 +11,7 @@ export function useStatsUpdated() {
       queryClient.invalidateQueries({ queryKey: ["quickStats"] });
       queryClient.invalidateQueries({ queryKey: ["dailyStats"] });
       queryClient.invalidateQueries({ queryKey: ["cacheEfficiency"] });
+      queryClient.invalidateQueries({ queryKey: ["quotaInfo"] });
     });
 
     return () => {

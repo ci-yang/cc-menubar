@@ -48,6 +48,24 @@ export interface SessionOverview {
   longestSessionMessages: number;
 }
 
+/** Response for `get_quota_info` IPC command. */
+export interface QuotaInfo {
+  /** Whether quota data is available. */
+  available: boolean;
+  /** Current session quota usage percentage (0.0–100.0). */
+  sessionPct: number;
+  /** When the session quota resets (e.g. "2h 15m" or "—"). */
+  sessionReset: string;
+  /** Weekly all-model quota usage percentage (0.0–100.0). */
+  weekAllPct: number;
+  /** When the weekly all-model quota resets (e.g. "3d 12h" or "—"). */
+  weekAllReset: string;
+  /** Weekly Sonnet-specific quota usage percentage (0.0–100.0). */
+  weekSonnetPct: number;
+  /** When the weekly Sonnet quota resets (e.g. "3d 12h" or "—"). */
+  weekSonnetReset: string;
+}
+
 /** Response entry for `get_cache_efficiency` IPC command. */
 export interface CacheEfficiency {
   model: string;

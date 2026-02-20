@@ -3,6 +3,7 @@ import type {
   QuickStats,
   DailyStatsEntry,
   CacheEfficiency,
+  QuotaInfo,
 } from "@/types/stats";
 
 export async function getQuickStats(): Promise<QuickStats> {
@@ -15,4 +16,8 @@ export async function getDailyStats(days: number): Promise<DailyStatsEntry[]> {
 
 export async function getCacheEfficiency(): Promise<CacheEfficiency[]> {
   return invoke<CacheEfficiency[]>("get_cache_efficiency");
+}
+
+export async function getQuotaInfo(): Promise<QuotaInfo> {
+  return invoke<QuotaInfo>("get_quota_info");
 }

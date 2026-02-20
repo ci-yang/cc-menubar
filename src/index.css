@@ -43,6 +43,9 @@
   --sidebar-border: oklch(0.929 0.013 255.508);
   --sidebar-ring: oklch(0.704 0.04 256.788);
 
+  /* Quota threshold: amber warning */
+  --warning: oklch(0.769 0.188 70.08);
+
   /* Model colors */
   --color-opus: oklch(0.606 0.25 292.717);
   --color-sonnet: oklch(0.623 0.214 259.815);
@@ -82,6 +85,9 @@
   --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
   --sidebar-border: oklch(0.372 0.044 257.287);
   --sidebar-ring: oklch(0.554 0.046 257.417);
+
+  /* Quota threshold: amber warning (lighter for dark mode) */
+  --warning: oklch(0.828 0.189 84.429);
 
   /* Model colors (lighter for dark mode) */
   --color-opus: oklch(0.702 0.183 293.541);
@@ -126,6 +132,7 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-warning: var(--warning);
 }
 
 @layer base {

@@ -16,7 +16,7 @@
         "label": "main",
         "title": "cc-menubar",
         "width": 480,
-        "height": 360,
+        "height": 440,
         "decorations": false,
         "alwaysOnTop": true,
         "skipTaskbar": true,
