@@ -1,6 +1,5 @@
 use std::sync::Mutex;
 
-use chrono::Utc;
 use tauri::State;
 
 use crate::models::responses::{
@@ -18,7 +17,7 @@ use super::AppState;
 #[tauri::command]
 pub fn get_quick_stats(state: State<'_, Mutex<AppState>>) -> Result<QuickStats, String> {
     let state = state.lock().map_err(|e| format!("Lock error: {}", e))?;
-    let today = Utc::now().format("%Y-%m-%d").to_string();
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
 
     let agg = &state.aggregates;
     let config = &state.pricing;
@@ -211,7 +210,10 @@ fn total_input_tokens(usage: &TokenUsage) -> u64 {
 fn timestamp_to_date(timestamp_ms: u64) -> String {
     let secs = (timestamp_ms / 1000) as i64;
     match chrono::DateTime::from_timestamp(secs, 0) {
-        Some(dt) => dt.date_naive().format("%Y-%m-%d").to_string(),
+        Some(dt) => {
+            let local_dt = dt.with_timezone(&chrono::Local);
+            local_dt.format("%Y-%m-%d").to_string()
+        }
         None => "unknown".to_string(),
     }
 }

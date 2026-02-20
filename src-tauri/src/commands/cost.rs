@@ -1,7 +1,5 @@
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
-
 use crate::models::pricing::{ModelPricing, PricingConfig};
 use crate::models::responses::{DailyStatsEntry, ModelUsageEntry};
 use crate::models::session::TokenUsage;
@@ -134,8 +132,8 @@ fn timestamp_to_date(timestamp_ms: u64) -> String {
     let dt = chrono::DateTime::from_timestamp(secs, 0);
     match dt {
         Some(dt) => {
-            let date: NaiveDate = dt.date_naive();
-            date.format("%Y-%m-%d").to_string()
+            let local_dt = dt.with_timezone(&chrono::Local);
+            local_dt.format("%Y-%m-%d").to_string()
         }
         None => "unknown".to_string(),
     }
