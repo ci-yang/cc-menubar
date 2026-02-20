@@ -162,11 +162,15 @@ pub fn parse_all_sessions(paths: &[PathBuf]) -> Vec<ParsedMessage> {
 /// Messages are deduplicated by their `dedup_key` (derived from `messageId:requestId`).
 /// This catches the same API response appearing in multiple session files across
 /// project directories. Messages without a dedup key are always included.
+///
+/// The returned `messages` Vec contains only deduplicated messages, ensuring
+/// downstream consumers (IPC commands, cost calculations) use consistent data.
 pub fn aggregate_usage(messages: &[ParsedMessage]) -> SessionAggregates {
     let mut daily: HashMap<String, HashMap<String, TokenUsage>> = HashMap::new();
     let mut by_model: HashMap<String, TokenUsage> = HashMap::new();
     let mut session_counts: HashMap<String, u64> = HashMap::new();
     let mut seen_keys: HashSet<String> = HashSet::new();
+    let mut deduped_messages: Vec<ParsedMessage> = Vec::new();
 
     for msg in messages {
         // Dedup by messageId:requestId key — skip if already seen
@@ -175,6 +179,9 @@ pub fn aggregate_usage(messages: &[ParsedMessage]) -> SessionAggregates {
                 continue; // Duplicate — skip
             }
         }
+
+        deduped_messages.push(msg.clone());
+
         // Convert timestamp (ms) to date string
         let date_str = timestamp_to_date(msg.timestamp);
 
@@ -196,7 +203,7 @@ pub fn aggregate_usage(messages: &[ParsedMessage]) -> SessionAggregates {
     }
 
     SessionAggregates {
-        messages: messages.to_vec(),
+        messages: deduped_messages,
         daily,
         by_model,
         session_counts,
