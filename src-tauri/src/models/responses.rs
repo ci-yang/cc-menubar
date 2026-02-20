@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Response for `get_quick_stats` IPC command.
 /// Provides a snapshot of today's usage and all-time totals.
@@ -95,6 +95,51 @@ pub struct QuotaInfo {
     pub week_sonnet_pct: f64,
     /// When the weekly Sonnet quota resets (e.g. "3d 12h" or "—").
     pub week_sonnet_reset: String,
+}
+
+/// Subscription plan type for cost/quota calculations.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlanType {
+    Max,
+    Pro,
+    Api,
+}
+
+impl Default for PlanType {
+    fn default() -> Self {
+        PlanType::Pro
+    }
+}
+
+/// Response entry for `get_weekly_heatmap` IPC command.
+/// Activity data for a single day × time-block cell.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeeklyHeatmapEntry {
+    /// Day of week (0 = Monday, 6 = Sunday).
+    pub day: u8,
+    /// 4-hour time block (0 = 00:00–04:00, 5 = 20:00–24:00).
+    pub block: u8,
+    /// Number of sessions in this cell.
+    pub sessions: u32,
+    /// Total tokens consumed in this cell.
+    pub tokens: u64,
+}
+
+/// User settings persisted to app_data_dir/config.json.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsConfig {
+    /// Subscription plan type.
+    #[serde(default)]
+    pub plan: PlanType,
+    /// Billing cycle start date in "YYYY-MM-DD" format.
+    #[serde(default)]
+    pub start_date: Option<String>,
+    /// Whether networking is enabled for quota API calls.
+    #[serde(default)]
+    pub networking_enabled: bool,
 }
 
 #[cfg(test)]
@@ -241,5 +286,83 @@ mod tests {
         assert_eq!(json["ratio"], 0.85);
         assert_eq!(json["cacheReadTokens"], 850000);
         assert_eq!(json["totalInputTokens"], 1000000);
+    }
+
+    #[test]
+    fn weekly_heatmap_entry_serializes_to_camel_case() {
+        let entry = WeeklyHeatmapEntry {
+            day: 0,
+            block: 3,
+            sessions: 5,
+            tokens: 12000,
+        };
+        let json = serde_json::to_value(&entry).expect("serialize failed");
+        assert_eq!(json["day"], 0);
+        assert_eq!(json["block"], 3);
+        assert_eq!(json["sessions"], 5);
+        assert_eq!(json["tokens"], 12000);
+    }
+
+    #[test]
+    fn plan_type_serializes_to_lowercase() {
+        let json = serde_json::to_value(&PlanType::Max).expect("serialize failed");
+        assert_eq!(json, "max");
+        let json = serde_json::to_value(&PlanType::Pro).expect("serialize failed");
+        assert_eq!(json, "pro");
+        let json = serde_json::to_value(&PlanType::Api).expect("serialize failed");
+        assert_eq!(json, "api");
+    }
+
+    #[test]
+    fn plan_type_deserializes_from_lowercase() {
+        let max: PlanType = serde_json::from_str("\"max\"").expect("deserialize failed");
+        assert_eq!(max, PlanType::Max);
+        let pro: PlanType = serde_json::from_str("\"pro\"").expect("deserialize failed");
+        assert_eq!(pro, PlanType::Pro);
+        let api: PlanType = serde_json::from_str("\"api\"").expect("deserialize failed");
+        assert_eq!(api, PlanType::Api);
+    }
+
+    #[test]
+    fn settings_config_serializes_to_camel_case() {
+        let config = SettingsConfig {
+            plan: PlanType::Max,
+            start_date: Some("2026-01-15".to_string()),
+            networking_enabled: true,
+        };
+        let json = serde_json::to_value(&config).expect("serialize failed");
+        assert_eq!(json["plan"], "max");
+        assert_eq!(json["startDate"], "2026-01-15");
+        assert_eq!(json["networkingEnabled"], true);
+    }
+
+    #[test]
+    fn settings_config_deserializes_with_defaults() {
+        // Empty JSON object should produce defaults
+        let config: SettingsConfig = serde_json::from_str("{}").expect("deserialize failed");
+        assert_eq!(config.plan, PlanType::Pro);
+        assert_eq!(config.start_date, None);
+        assert!(!config.networking_enabled);
+    }
+
+    #[test]
+    fn settings_config_roundtrip() {
+        let original = SettingsConfig {
+            plan: PlanType::Api,
+            start_date: Some("2026-02-01".to_string()),
+            networking_enabled: false,
+        };
+        let json_str = serde_json::to_string(&original).expect("serialize failed");
+        let restored: SettingsConfig =
+            serde_json::from_str(&json_str).expect("deserialize failed");
+        assert_eq!(original, restored);
+    }
+
+    #[test]
+    fn settings_config_default_values() {
+        let config = SettingsConfig::default();
+        assert_eq!(config.plan, PlanType::Pro);
+        assert_eq!(config.start_date, None);
+        assert!(!config.networking_enabled);
     }
 }
