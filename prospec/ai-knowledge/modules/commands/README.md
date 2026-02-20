@@ -8,7 +8,8 @@
 - Calculate per-message, per-day, and per-model USD cost from token usage × PricingConfig
 - Read `~/.claude/stats-cache.json` for supplementary activity statistics (hourCounts, dailyActivity)
 - Define `AppState` struct holding pre-parsed aggregates, pricing config, and optional stats cache
-- Expose 6 `#[tauri::command]` IPC endpoints for the React frontend
+- Expose 7 `#[tauri::command]` IPC endpoints for the React frontend (6 stats + 1 quota)
+- Provide quota information via `get_quota_info` command (returns unavailable for Vertex AI)
 
 ## Key Files
 
@@ -17,10 +18,11 @@
 | File | Purpose | Lines |
 |------|---------|-------|
 | `src-tauri/src/commands/mod.rs` | Module re-exports + `AppState` struct (Mutex-protected shared state) | 34 |
-| `src-tauri/src/commands/session_parser.rs` | `scan_all_sessions()`, `parse_session_file()`, `aggregate_usage()` + 6 tests | 349 |
-| `src-tauri/src/commands/cost.rs` | `calculate_message_cost()`, `calculate_daily_costs()`, `calculate_model_costs()` + 8 tests | 297 |
+| `src-tauri/src/commands/session_parser.rs` | `scan_all_sessions()`, `parse_session_file()`, `aggregate_usage()` with UUID dedup + 10 tests | 470 |
+| `src-tauri/src/commands/cost.rs` | `calculate_message_cost()`, `calculate_daily_costs()`, `calculate_model_costs()` + ccusage reference tests + 11 tests | 350 |
 | `src-tauri/src/commands/stats.rs` | `read_stats_cache()`, `read_stats_cache_from()` + 4 tests | 104 |
-| `src-tauri/src/commands/ipc.rs` | 6 `#[tauri::command]` functions + 15 integration tests | 546 |
+| `src-tauri/src/commands/ipc.rs` | 7 `#[tauri::command]` functions + 16 integration tests | 600 |
+| `src-tauri/src/commands/quota.rs` | `read_quota()` — returns unavailable for Vertex AI + 1 test | 34 |
 
 <!-- prospec:auto-end -->
 
@@ -49,7 +51,7 @@ impl AppState {
 | `parse_all_sessions(paths)` | `fn(&[PathBuf]) -> Vec<ParsedMessage>` | Parse multiple files, sort by timestamp |
 | `aggregate_usage(messages)` | `fn(&[ParsedMessage]) -> SessionAggregates` | Group by day/model/session |
 
-`ParsedMessage` fields: `timestamp: u64`, `session_id: String`, `model: String`, `usage: TokenUsage`
+`ParsedMessage` fields: `timestamp: u64`, `session_id: String`, `model: String`, `usage: TokenUsage`, `uuid: Option<String>`
 
 `SessionAggregates` fields: `messages`, `daily` (date→model→TokenUsage), `by_model`, `session_counts`
 
@@ -80,6 +82,7 @@ Cost formula: `(input×inputPrice + output×outputPrice + cacheRead×cacheReadPr
 | `get_hour_heatmap` | `HourHeatmap` | StatsCache hourCounts |
 | `get_session_overview` | `SessionOverview` | Session aggregates (session counts) |
 | `get_cache_efficiency` | `Vec<CacheEfficiency>` | Session aggregates (by_model) |
+| `get_quota_info` | `QuotaInfo` | Quota reader (unavailable for Vertex AI) |
 
 All commands accept `State<'_, Mutex<AppState>>` and return `Result<T, String>`. Empty state returns zero values, not errors.
 
@@ -91,6 +94,8 @@ All commands accept `State<'_, Mutex<AppState>>` and return `Result<T, String>`.
 - **AppState in `commands/mod.rs`** (not `lib.rs`): Keeps state definition close to the code that uses it; `lib.rs` only imports
 - **Pre-computed aggregates**: All aggregation happens at startup and on file-change events; IPC commands just read from cache
 - **Unknown model → $0 cost**: `get_pricing()` returns None for unknown models; cost functions treat this as zero
+- **UUID-based deduplication**: `aggregate_usage()` uses HashSet to track seen UUIDs; duplicate messages (same UUID from parent/sub-agent overlap) counted only once (first-seen wins); messages without UUID always included for backward compatibility
+- **Quota unavailable for Vertex AI**: Investigation (2026-02-20) found no local quota files in `~/.claude/`; Vertex AI manages quotas via GCP IAM; `read_quota()` returns `available: false` until opt-in API is implemented
 
 ## Dependencies
 
@@ -135,3 +140,10 @@ All commands accept `State<'_, Mutex<AppState>>` and return `Result<T, String>`.
 | `cache_efficiency_empty_returns_empty` | No data → empty Vec |
 | `cache_efficiency_with_data_computes_ratio` | 9000/10000 = 0.9 |
 | `cache_efficiency_zero_input_returns_zero_ratio` | Division by zero handled |
+| `parse_session_file_extracts_uuid` | UUID extracted from assistant records |
+| `aggregate_usage_deduplicates_by_uuid` | Duplicate UUIDs counted once |
+| `aggregate_usage_no_uuid_messages_always_included` | No-UUID messages never deduped |
+| `ccusage_reference_opus_cost` | Opus cost matches ccusage exactly ($27.55) |
+| `ccusage_reference_sonnet_cost` | Sonnet cost matches ccusage reference |
+| `ccusage_reference_haiku_cost` | Haiku cost matches ccusage reference |
+| `read_quota_returns_unavailable` | Quota returns available=false |

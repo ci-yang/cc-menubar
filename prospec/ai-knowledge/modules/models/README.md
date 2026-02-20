@@ -19,9 +19,9 @@
 |------|---------|-------|
 | `src-tauri/src/models/mod.rs` | Module re-exports (pricing, responses, session, stats) | 4 |
 | `src-tauri/src/models/stats.rs` | StatsCache + nested structs + 6 unit tests | 173 |
-| `src-tauri/src/models/pricing.rs` | PricingConfig + fuzzy matching + 7 unit tests | 134 |
-| `src-tauri/src/models/session.rs` | SessionRecord + AssistantMessage + TokenUsage + flexible timestamp deserializer + 8 tests | 260 |
-| `src-tauri/src/models/responses.rs` | 6 IPC response structs (Serialize + camelCase) + 6 tests | 186 |
+| `src-tauri/src/models/pricing.rs` | PricingConfig + fuzzy matching + 7 unit tests | 135 |
+| `src-tauri/src/models/session.rs` | SessionRecord + AssistantMessage + TokenUsage + uuid field + flexible timestamp deserializer + 10 tests | 294 |
+| `src-tauri/src/models/responses.rs` | 7 IPC response structs (Serialize + camelCase) + 8 tests | 245 |
 | `src-tauri/tests/fixtures/stats-cache.json` | Test fixture covering all struct fields | 95 |
 
 <!-- prospec:auto-end -->
@@ -66,6 +66,7 @@ Deserializable struct for JSONL assistant messages:
 | `record_type` | `String` | `rename = "type"` | "assistant", "human", etc. |
 | `timestamp` | `u64` | `deserialize_with = "deserialize_flexible_timestamp"` | Unix ms (from number or ISO 8601 string) |
 | `session_id` | `Option<String>` | `default` | UUID of the session |
+| `uuid` | `Option<String>` | `default` | Unique message ID for deduplication across overlapping session files |
 | `message` | `Option<AssistantMessage>` | `default` | Message payload (only for assistant) |
 
 `AssistantMessage` fields: `model: Option<String>`, `usage: Option<TokenUsage>`
@@ -85,6 +86,7 @@ All derive `Serialize + Clone` with `rename_all = "camelCase"`:
 | `HourHeatmap` | hours (Vec<u64>, 24 elements), peak_hour | `get_hour_heatmap` |
 | `SessionOverview` | total_sessions, total_messages, avg_messages_per_session, longest_session_messages | `get_session_overview` |
 | `CacheEfficiency` | model, ratio, cache_read_tokens, total_input_tokens | `get_cache_efficiency` |
+| `QuotaInfo` | available, session_pct, session_reset, week_all_pct, week_all_reset, week_sonnet_pct, week_sonnet_reset | `get_quota_info` |
 
 ## Design Decisions
 
@@ -129,3 +131,7 @@ All derive `Serialize + Clone` with `rename_all = "camelCase"`:
 | `hour_heatmap_serializes_correctly` | 24-element array + peakHour |
 | `session_overview_serializes_correctly` | 4 fields correctly named |
 | `cache_efficiency_serializes_correctly` | ratio as float, tokens as integers |
+| `deserialize_uuid_field` | UUID extracted from JSONL record |
+| `deserialize_missing_uuid_defaults_to_none` | Missing UUID defaults to None |
+| `quota_info_serializes_to_camel_case` | QuotaInfo camelCase output verified |
+| `quota_info_unavailable_serializes_defaults` | Unavailable state: available=false, pct=0.0 |
