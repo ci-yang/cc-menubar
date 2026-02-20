@@ -10,6 +10,7 @@ import { CacheEfficiency } from "@/components/dashboard/CacheEfficiency";
 import { SessionStats } from "@/components/dashboard/SessionStats";
 import { MaxValueGauge } from "@/components/dashboard/MaxValueGauge";
 import { QuotaDashboard } from "@/components/dashboard/QuotaDashboard";
+import { SettingsPage } from "@/components/dashboard/SettingsPage";
 
 const TABS = [
   { value: "overview", label: "Overview" },
@@ -76,9 +77,7 @@ export function DashboardLayout({
       </TabsContent>
 
       <TabsContent value="settings" className="flex-1 overflow-y-auto p-5">
-        <div className="flex flex-col gap-4">
-          <p className="text-muted-foreground">Settings coming soon</p>
-        </div>
+        <SettingsPage />
       </TabsContent>
     </Tabs>
   );
