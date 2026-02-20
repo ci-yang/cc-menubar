@@ -3,6 +3,13 @@ use std::sync::Mutex;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
+/// Calculate popover position: horizontally centered on cursor x, directly below cursor y.
+pub fn calc_popover_position(cursor_x: f64, cursor_y: f64, win_width: u32) -> (i32, i32) {
+    let x = cursor_x as i32 - (win_width as i32 / 2);
+    let y = cursor_y as i32;
+    (x, y)
+}
+
 pub mod commands;
 pub mod models;
 pub mod watcher;
@@ -92,11 +99,12 @@ pub fn run() {
                             } else {
                                 // Center popover horizontally on cursor, below menubar
                                 if let Ok(win_size) = window.outer_size() {
-                                    let x =
-                                        position.x as i32 - (win_size.width as i32 / 2);
-                                    let y = position.y as i32;
-                                    let _ = window
-                                        .set_position(PhysicalPosition::new(x, y));
+                                    let (x, y) = calc_popover_position(
+                                        position.x,
+                                        position.y,
+                                        win_size.width,
+                                    );
+                                    let _ = window.set_position(PhysicalPosition::new(x, y));
                                 }
                                 let _ = window.show();
                                 let _ = window.set_focus();
@@ -122,4 +130,40 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn popover_centered_on_cursor() {
+        // Cursor at x=500, y=30; window width=480
+        let (x, y) = calc_popover_position(500.0, 30.0, 480);
+        assert_eq!(x, 500 - 240); // 260
+        assert_eq!(y, 30);
+    }
+
+    #[test]
+    fn popover_handles_edge_left() {
+        // Cursor near left edge: x=100, window 480px → negative x is ok (OS clips)
+        let (x, y) = calc_popover_position(100.0, 25.0, 480);
+        assert_eq!(x, 100 - 240); // -140
+        assert_eq!(y, 25);
+    }
+
+    #[test]
+    fn popover_handles_fractional_cursor() {
+        // Cursor has fractional position from HiDPI
+        let (x, y) = calc_popover_position(750.5, 24.8, 480);
+        assert_eq!(x, 750 - 240); // 510
+        assert_eq!(y, 24);
+    }
+
+    #[test]
+    fn popover_zero_width_window() {
+        let (x, y) = calc_popover_position(300.0, 30.0, 0);
+        assert_eq!(x, 300);
+        assert_eq!(y, 30);
+    }
 }
