@@ -1,13 +1,15 @@
 # Module: models
 
-> Rust data models for parsing `~/.claude/` statistics and computing costs.
+> Rust data models for parsing `~/.claude/` statistics, session JSONL records, IPC responses, and cost calculation.
 
 ## Responsibilities
 
 - Define serde-compatible structs for `stats-cache.json` (version 2)
 - Provide pricing configuration with embedded Feb 2026 rates
 - Fuzzy-match arbitrary model ID strings to known model families
-- Serve as the shared type foundation for all Tauri IPC commands (S2+)
+- Define session JSONL record types for parsing assistant messages (C2 compliant: no content)
+- Define IPC response types for all 6 Tauri commands
+- Serve as the shared type foundation for all Tauri IPC commands and watcher
 
 ## Key Files
 
@@ -15,9 +17,11 @@
 
 | File | Purpose | Lines |
 |------|---------|-------|
-| `src-tauri/src/models/mod.rs` | Module re-exports (stats, pricing) | 2 |
+| `src-tauri/src/models/mod.rs` | Module re-exports (pricing, responses, session, stats) | 4 |
 | `src-tauri/src/models/stats.rs` | StatsCache + nested structs + 6 unit tests | 173 |
 | `src-tauri/src/models/pricing.rs` | PricingConfig + fuzzy matching + 7 unit tests | 134 |
+| `src-tauri/src/models/session.rs` | SessionRecord + AssistantMessage + TokenUsage + flexible timestamp deserializer + 8 tests | 260 |
+| `src-tauri/src/models/responses.rs` | 6 IPC response structs (Serialize + camelCase) + 6 tests | 186 |
 | `src-tauri/tests/fixtures/stats-cache.json` | Test fixture covering all struct fields | 95 |
 
 <!-- prospec:auto-end -->
@@ -53,18 +57,49 @@ Nested structs: `DailyActivity`, `DailyModelTokens`, `ModelUsage`, `HourCounts`,
 
 `ModelPricing` fields: `input`, `output`, `cache_read`, `cache_write` (all `f64`, USD per 1M tokens)
 
+### SessionRecord (session.rs)
+
+Deserializable struct for JSONL assistant messages:
+
+| Field | Type | serde | Description |
+|-------|------|-------|-------------|
+| `record_type` | `String` | `rename = "type"` | "assistant", "human", etc. |
+| `timestamp` | `u64` | `deserialize_with = "deserialize_flexible_timestamp"` | Unix ms (from number or ISO 8601 string) |
+| `session_id` | `Option<String>` | `default` | UUID of the session |
+| `message` | `Option<AssistantMessage>` | `default` | Message payload (only for assistant) |
+
+`AssistantMessage` fields: `model: Option<String>`, `usage: Option<TokenUsage>`
+`TokenUsage` fields: `input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens` (all `u64`, default 0)
+
+**Important**: `deserialize_flexible_timestamp` handles both `1759331102535` (u64) and `"2026-02-04T13:03:26.624Z"` (ISO 8601 string) formats via custom serde Visitor.
+
+### IPC Response Types (responses.rs)
+
+All derive `Serialize + Clone` with `rename_all = "camelCase"`:
+
+| Struct | Fields | Used by |
+|--------|--------|---------|
+| `QuickStats` | today_tokens, today_cost, today_sessions, today_messages, total_cost | `get_quick_stats` |
+| `DailyStatsEntry` | date, tokens_by_model (HashMap), total_tokens, total_cost | `get_daily_stats` |
+| `ModelUsageEntry` | model_name, input/output/cache_read/cache_creation tokens, cost, percentage | `get_model_usage` |
+| `HourHeatmap` | hours (Vec<u64>, 24 elements), peak_hour | `get_hour_heatmap` |
+| `SessionOverview` | total_sessions, total_messages, avg_messages_per_session, longest_session_messages | `get_session_overview` |
+| `CacheEfficiency` | model, ratio, cache_read_tokens, total_input_tokens | `get_cache_efficiency` |
+
 ## Design Decisions
 
 - **`serde(default)` everywhere**: stats-cache.json schema may evolve; missing fields fallback to zero/empty rather than crash
 - **`serde(rename_all = "camelCase")`**: JSON uses camelCase, Rust uses snake_case
 - **Fuzzy matching via `contains()`**: Model IDs include version suffixes (e.g., `claude-opus-4-7-20261231`); substring match on family keyword ("opus", "sonnet", "haiku") is sufficient
 - **`costUSD` ignored**: The field is always 0 in real data; cost must be computed from tokens × pricing
+- **Custom timestamp Visitor**: Real Claude Code JSONL uses ISO 8601 strings (not numeric timestamps as some documentation suggests); `deserialize_flexible_timestamp` handles both formats to be forward-compatible
+- **No `message.content` in SessionRecord**: Constitution C2 compliance — only `usage` and `model` metadata are deserialized
 
 ## Dependencies
 
 - **Internal**: None (leaf module)
-- **External crates**: `serde` (derive), `serde_json` (testing), `chrono` (DateTime<Utc>)
-- **Depended on by**: `app-shell` (re-exported via `lib.rs`), future `commands/` modules (S2)
+- **External crates**: `serde` (derive Serialize/Deserialize), `serde_json` (testing), `chrono` (DateTime, timestamp parsing)
+- **Depended on by**: `commands` (all submodules), `watcher`, `app-shell` (re-exported via `lib.rs`)
 
 ## Tests
 
@@ -81,3 +116,16 @@ Nested structs: `DailyActivity`, `DailyModelTokens`, `ModelUsage`, `HourCounts`,
 | `get_pricing_fuzzy_match` | Future model IDs match by family |
 | `get_pricing_unknown_model` | gpt-4o, empty string → None |
 | `get_pricing_case_insensitive` | Mixed-case IDs still match |
+| `deserialize_assistant_record_numeric_timestamp` | u64 timestamp parsed correctly |
+| `deserialize_assistant_record_iso_string_timestamp` | ISO 8601 string → unix ms |
+| `deserialize_real_jsonl_line` | Real Claude Code JSONL line with extra fields |
+| `deserialize_human_record_no_message` | Human record has no message payload |
+| `serde_default_handles_missing_fields` | Minimal `{"type": "assistant"}` works |
+| `serde_default_handles_missing_usage_fields` | Missing cache fields default to 0 |
+| `ignores_unknown_fields` | Extra JSONL fields don't break parsing |
+| `quick_stats_serializes_to_camel_case` | camelCase output verified |
+| `daily_stats_entry_serializes_tokens_by_model` | HashMap serialization correct |
+| `model_usage_entry_serializes_all_fields` | All 7 fields present in JSON |
+| `hour_heatmap_serializes_correctly` | 24-element array + peakHour |
+| `session_overview_serializes_correctly` | 4 fields correctly named |
+| `cache_efficiency_serializes_correctly` | ratio as float, tokens as integers |

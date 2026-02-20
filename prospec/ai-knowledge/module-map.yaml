@@ -1,0 +1,22 @@
+# Module dependency graph for cc-menubar
+# Format: module → depends_on list
+
+models:
+  path: src-tauri/src/models/
+  depends_on: []
+
+theme:
+  path: src/
+  depends_on: []
+
+commands:
+  path: src-tauri/src/commands/
+  depends_on: [models]
+
+watcher:
+  path: src-tauri/src/watcher.rs
+  depends_on: [commands]
+
+app-shell:
+  path: src-tauri/src/lib.rs
+  depends_on: [models, commands, watcher, theme]
