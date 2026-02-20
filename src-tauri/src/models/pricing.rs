@@ -20,10 +20,10 @@ impl PricingConfig {
     pub fn default_config() -> Self {
         Self {
             opus: ModelPricing {
-                input: 15.0,
-                output: 75.0,
-                cache_read: 1.50,
-                cache_write: 18.75,
+                input: 5.0,
+                output: 25.0,
+                cache_read: 0.50,
+                cache_write: 6.25,
             },
             sonnet: ModelPricing {
                 input: 3.0,
@@ -66,10 +66,10 @@ mod tests {
     #[test]
     fn default_config_opus_pricing() {
         let config = PricingConfig::default_config();
-        assert_eq!(config.opus.input, 15.0);
-        assert_eq!(config.opus.output, 75.0);
-        assert_eq!(config.opus.cache_read, 1.50);
-        assert_eq!(config.opus.cache_write, 18.75);
+        assert_eq!(config.opus.input, 5.0);
+        assert_eq!(config.opus.output, 25.0);
+        assert_eq!(config.opus.cache_read, 0.50);
+        assert_eq!(config.opus.cache_write, 6.25);
     }
 
     #[test]
@@ -95,7 +95,7 @@ mod tests {
         let config = PricingConfig::default_config();
 
         let opus = config.get_pricing("claude-opus-4-6").unwrap();
-        assert_eq!(opus.input, 15.0);
+        assert_eq!(opus.input, 5.0);
 
         let sonnet = config.get_pricing("claude-sonnet-4-5-20250929").unwrap();
         assert_eq!(sonnet.input, 3.0);
@@ -110,7 +110,7 @@ mod tests {
 
         // Future model IDs should still match by family keyword
         let opus = config.get_pricing("claude-opus-4-7-20261231").unwrap();
-        assert_eq!(opus.output, 75.0);
+        assert_eq!(opus.output, 25.0);
 
         let sonnet = config.get_pricing("claude-sonnet-5-0-20260601").unwrap();
         assert_eq!(sonnet.output, 15.0);

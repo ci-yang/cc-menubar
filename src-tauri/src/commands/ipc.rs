@@ -242,6 +242,7 @@ mod tests {
                 cache_read_input_tokens: cache_read,
                 cache_creation_input_tokens: cache_write,
             },
+            uuid: None,
         }
     }
 
@@ -304,10 +305,10 @@ mod tests {
             })
             .sum();
 
-        // Opus: $9.15, Sonnet: $1.83
+        // Opus: $3.05, Sonnet: $1.83
         assert!(
-            (total_cost - 10.98).abs() < 0.01,
-            "expected ~10.98, got {}",
+            (total_cost - 4.88).abs() < 0.01,
+            "expected ~4.88, got {}",
             total_cost
         );
     }

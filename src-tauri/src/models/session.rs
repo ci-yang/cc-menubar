@@ -23,6 +23,11 @@ pub struct SessionRecord {
     #[serde(default)]
     pub session_id: Option<String>,
 
+    /// Unique identifier for this record, used for deduplication across
+    /// parent/sub-agent session files that may contain overlapping messages.
+    #[serde(default)]
+    pub uuid: Option<String>,
+
     /// The assistant message payload (only present for assistant records).
     #[serde(default)]
     pub message: Option<AssistantMessage>,
@@ -169,6 +174,7 @@ mod tests {
         let record: SessionRecord = serde_json::from_str(json).expect("parse failed");
         assert_eq!(record.record_type, "assistant");
         assert!(record.timestamp > 0);
+        assert_eq!(record.uuid.as_deref(), Some("c74f"));
 
         let msg = record.message.expect("message missing");
         assert_eq!(msg.model.as_deref(), Some("claude-opus-4-5-20251101"));
@@ -222,6 +228,33 @@ mod tests {
         assert_eq!(usage.output_tokens, 50);
         assert_eq!(usage.cache_read_input_tokens, 0);
         assert_eq!(usage.cache_creation_input_tokens, 0);
+    }
+
+    #[test]
+    fn deserialize_uuid_field() {
+        let json = r#"{
+            "type": "assistant",
+            "timestamp": 1759331102535,
+            "uuid": "a1b2c3d4",
+            "message": {
+                "model": "claude-opus-4-6",
+                "usage": { "input_tokens": 5, "output_tokens": 10 }
+            }
+        }"#;
+
+        let record: SessionRecord = serde_json::from_str(json).expect("parse failed");
+        assert_eq!(record.uuid.as_deref(), Some("a1b2c3d4"));
+    }
+
+    #[test]
+    fn deserialize_missing_uuid_defaults_to_none() {
+        let json = r#"{
+            "type": "assistant",
+            "timestamp": 1759331102535
+        }"#;
+
+        let record: SessionRecord = serde_json::from_str(json).expect("parse failed");
+        assert!(record.uuid.is_none());
     }
 
     #[test]

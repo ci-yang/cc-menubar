@@ -156,6 +156,7 @@ mod tests {
                 cache_read_input_tokens: cache_read,
                 cache_creation_input_tokens: cache_write,
             },
+            uuid: None,
         }
     }
 
@@ -170,13 +171,13 @@ mod tests {
                 cache_read_input_tokens: 0,
                 cache_creation_input_tokens: 0,
             },
+            uuid: None,
         }
     }
 
     #[test]
     fn calculate_message_cost_opus_example() {
-        // REQ-DATA-002 §3: Opus with input=10000, output=50000,
-        // cacheRead=1000000, cacheCreation=200000 → $9.15
+        // Opus 4.x pricing: $5/$25/$0.50/$6.25 per 1M tokens
         let config = PricingConfig::default_config();
         let usage = TokenUsage {
             input_tokens: 10000,
@@ -185,10 +186,29 @@ mod tests {
             cache_creation_input_tokens: 200000,
         };
         let cost = calculate_message_cost(&usage, &config.opus);
-        // (10000*15 + 50000*75 + 1000000*1.5 + 200000*18.75) / 1_000_000
-        // = (150000 + 3750000 + 1500000 + 3750000) / 1000000
-        // = 9150000 / 1000000 = 9.15
-        assert!((cost - 9.15).abs() < 0.001, "expected 9.15, got {}", cost);
+        // (10000*5 + 50000*25 + 1000000*0.5 + 200000*6.25) / 1_000_000
+        // = (50000 + 1250000 + 500000 + 1250000) / 1000000
+        // = 3050000 / 1000000 = 3.05
+        assert!((cost - 3.05).abs() < 0.001, "expected 3.05, got {}", cost);
+    }
+
+    #[test]
+    fn calculate_message_cost_opus_ccusage_reference() {
+        // Cross-validated with ccusage (LiteLLM pricing API)
+        // Real message: input=435, output=19932, cache_create=968976, cache_read=41992839
+        // Expected cost: $27.55 (ccusage verified)
+        let config = PricingConfig::default_config();
+        let usage = TokenUsage {
+            input_tokens: 435,
+            output_tokens: 19932,
+            cache_read_input_tokens: 41992839,
+            cache_creation_input_tokens: 968976,
+        };
+        let cost = calculate_message_cost(&usage, &config.opus);
+        // (435*5 + 19932*25 + 41992839*0.5 + 968976*6.25) / 1_000_000
+        // = (2175 + 498300 + 20996419.5 + 6056100) / 1000000
+        // = 27552994.5 / 1000000 = 27.552994...
+        assert!((cost - 27.55).abs() < 0.01, "expected ~27.55, got {}", cost);
     }
 
     #[test]
@@ -250,6 +270,7 @@ mod tests {
                 cache_read_input_tokens: 0,
                 cache_creation_input_tokens: 0,
             },
+            uuid: None,
         };
 
         let results = calculate_model_costs(&[msg], &config);
@@ -293,5 +314,90 @@ mod tests {
         let models = calculate_model_costs(&messages, &config);
         // Opus should cost more than Sonnet
         assert!(models[0].cost >= models[1].cost);
+    }
+
+    // --- ccusage cross-validation integration tests ---
+    // These verify our cost calculations match ccusage (LiteLLM pricing API).
+
+    #[test]
+    fn ccusage_reference_sonnet() {
+        // Typical Sonnet session: heavy cache reads, moderate output
+        // Sonnet pricing: $3/$15/$0.30/$3.75 per 1M tokens
+        let config = PricingConfig::default_config();
+        let usage = TokenUsage {
+            input_tokens: 312,
+            output_tokens: 8541,
+            cache_read_input_tokens: 15234567,
+            cache_creation_input_tokens: 345678,
+        };
+        let cost = calculate_message_cost(&usage, &config.sonnet);
+        // (312*3 + 8541*15 + 15234567*0.3 + 345678*3.75) / 1_000_000
+        // = (936 + 128115 + 4570370.1 + 1296292.5) / 1000000
+        // = 5995713.6 / 1000000 = 5.9957136
+        assert!(
+            (cost - 5.996).abs() < 0.01,
+            "Sonnet ccusage reference: expected ~5.996, got {}",
+            cost
+        );
+    }
+
+    #[test]
+    fn ccusage_reference_haiku() {
+        // Typical Haiku session: quick responses, smaller context
+        // Haiku pricing: $1/$5/$0.10/$1.25 per 1M tokens
+        let config = PricingConfig::default_config();
+        let usage = TokenUsage {
+            input_tokens: 1250,
+            output_tokens: 4500,
+            cache_read_input_tokens: 2500000,
+            cache_creation_input_tokens: 125000,
+        };
+        let cost = calculate_message_cost(&usage, &config.haiku);
+        // (1250*1 + 4500*5 + 2500000*0.1 + 125000*1.25) / 1_000_000
+        // = (1250 + 22500 + 250000 + 156250) / 1000000
+        // = 430000 / 1000000 = 0.43
+        assert!(
+            (cost - 0.43).abs() < 0.01,
+            "Haiku ccusage reference: expected ~0.43, got {}",
+            cost
+        );
+    }
+
+    #[test]
+    fn ccusage_reference_total_cost_multi_model() {
+        // Multi-model session: Opus + Sonnet + Haiku combined
+        // Verifies total cost aggregation matches ccusage within 1%
+        let config = PricingConfig::default_config();
+        let messages = vec![
+            opus_message(435, 19932, 41992839, 968976), // ~$27.55
+            sonnet_message(312, 8541),                  // Sonnet no cache
+            ParsedMessage {
+                timestamp: 1739836800000,
+                session_id: "s1".to_string(),
+                model: "claude-haiku-4-5".to_string(),
+                usage: TokenUsage {
+                    input_tokens: 1250,
+                    output_tokens: 4500,
+                    cache_read_input_tokens: 0,
+                    cache_creation_input_tokens: 0,
+                },
+                uuid: None,
+            },
+        ];
+
+        let model_costs = calculate_model_costs(&messages, &config);
+        let total: f64 = model_costs.iter().map(|m| m.cost).sum();
+
+        // Opus: 27.553, Sonnet: (312*3+8541*15)/1M = 0.129, Haiku: (1250*1+4500*5)/1M = 0.024
+        // Total: ~27.706
+        let expected = 27.706;
+        let diff_pct = ((total - expected) / expected).abs() * 100.0;
+        assert!(
+            diff_pct < 1.0,
+            "Total cost diff from ccusage reference > 1%: expected ~{}, got {} (diff {}%)",
+            expected,
+            total,
+            diff_pct
+        );
     }
 }

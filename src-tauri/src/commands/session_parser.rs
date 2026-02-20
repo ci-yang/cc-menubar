@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -14,6 +14,8 @@ pub struct ParsedMessage {
     pub session_id: String,
     pub model: String,
     pub usage: TokenUsage,
+    /// Unique message identifier for deduplication across overlapping session files.
+    pub uuid: Option<String>,
 }
 
 /// Aggregated usage data across all sessions, organized by multiple dimensions.
@@ -120,6 +122,7 @@ pub fn parse_session_file(path: &Path) -> Vec<ParsedMessage> {
             session_id,
             model,
             usage,
+            uuid: record.uuid,
         });
     }
 
@@ -137,12 +140,22 @@ pub fn parse_all_sessions(paths: &[PathBuf]) -> Vec<ParsedMessage> {
 }
 
 /// Aggregate parsed messages into per-day, per-model, and per-session dimensions.
+///
+/// Messages with duplicate UUIDs are deduplicated (first-seen wins).
+/// Messages without a UUID are always included (backward compatibility).
 pub fn aggregate_usage(messages: &[ParsedMessage]) -> SessionAggregates {
     let mut daily: HashMap<String, HashMap<String, TokenUsage>> = HashMap::new();
     let mut by_model: HashMap<String, TokenUsage> = HashMap::new();
     let mut session_counts: HashMap<String, u64> = HashMap::new();
+    let mut seen_uuids: HashSet<String> = HashSet::new();
 
     for msg in messages {
+        // UUID-based deduplication: skip if we've already seen this UUID
+        if let Some(ref uuid) = msg.uuid {
+            if !seen_uuids.insert(uuid.clone()) {
+                continue; // Duplicate — skip
+            }
+        }
         // Convert timestamp (ms) to date string
         let date_str = timestamp_to_date(msg.timestamp);
 
@@ -282,6 +295,24 @@ mod tests {
     }
 
     #[test]
+    fn parse_session_file_extracts_uuid() {
+        let tmp = TempDir::new().unwrap();
+        let path = write_jsonl(
+            tmp.path(),
+            "uuid.jsonl",
+            &[
+                r#"{"type":"assistant","timestamp":1759331102535,"sessionId":"s1","uuid":"abcd-1234","message":{"model":"claude-opus-4-6","usage":{"input_tokens":10,"output_tokens":20}}}"#,
+                r#"{"type":"assistant","timestamp":1759331103000,"sessionId":"s1","message":{"model":"claude-sonnet-4-5","usage":{"input_tokens":5,"output_tokens":15}}}"#,
+            ],
+        );
+
+        let messages = parse_session_file(&path);
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].uuid.as_deref(), Some("abcd-1234"));
+        assert!(messages[1].uuid.is_none());
+    }
+
+    #[test]
     fn aggregate_usage_groups_by_day_and_model() {
         let messages = vec![
             ParsedMessage {
@@ -294,6 +325,7 @@ mod tests {
                     cache_read_input_tokens: 0,
                     cache_creation_input_tokens: 0,
                 },
+                uuid: None,
             },
             ParsedMessage {
                 timestamp: 1739836800000 + 3600_000, // same day, 1 hour later
@@ -305,6 +337,7 @@ mod tests {
                     cache_read_input_tokens: 0,
                     cache_creation_input_tokens: 0,
                 },
+                uuid: None,
             },
             ParsedMessage {
                 timestamp: 1739836800000, // same day, different model
@@ -316,6 +349,7 @@ mod tests {
                     cache_read_input_tokens: 0,
                     cache_creation_input_tokens: 0,
                 },
+                uuid: None,
             },
         ];
 
@@ -337,6 +371,92 @@ mod tests {
 
         // Daily should have 1 date entry
         assert_eq!(agg.daily.len(), 1);
+    }
+
+    #[test]
+    fn aggregate_usage_deduplicates_by_uuid() {
+        let messages = vec![
+            ParsedMessage {
+                timestamp: 1739836800000,
+                session_id: "s1".to_string(),
+                model: "claude-opus-4-6".to_string(),
+                usage: TokenUsage {
+                    input_tokens: 100,
+                    output_tokens: 200,
+                    cache_read_input_tokens: 0,
+                    cache_creation_input_tokens: 0,
+                },
+                uuid: Some("uuid-1".to_string()),
+            },
+            // Duplicate of the first message (same UUID)
+            ParsedMessage {
+                timestamp: 1739836800000,
+                session_id: "s1".to_string(),
+                model: "claude-opus-4-6".to_string(),
+                usage: TokenUsage {
+                    input_tokens: 100,
+                    output_tokens: 200,
+                    cache_read_input_tokens: 0,
+                    cache_creation_input_tokens: 0,
+                },
+                uuid: Some("uuid-1".to_string()),
+            },
+            // Different UUID — should be counted
+            ParsedMessage {
+                timestamp: 1739836801000,
+                session_id: "s1".to_string(),
+                model: "claude-opus-4-6".to_string(),
+                usage: TokenUsage {
+                    input_tokens: 50,
+                    output_tokens: 100,
+                    cache_read_input_tokens: 0,
+                    cache_creation_input_tokens: 0,
+                },
+                uuid: Some("uuid-2".to_string()),
+            },
+        ];
+
+        let agg = aggregate_usage(&messages);
+        let opus = agg.by_model.get("claude-opus-4-6").unwrap();
+        // Only uuid-1 (once) + uuid-2 = 150 input, 300 output
+        assert_eq!(opus.input_tokens, 150);
+        assert_eq!(opus.output_tokens, 300);
+    }
+
+    #[test]
+    fn aggregate_usage_no_uuid_messages_always_included() {
+        let messages = vec![
+            ParsedMessage {
+                timestamp: 1739836800000,
+                session_id: "s1".to_string(),
+                model: "claude-opus-4-6".to_string(),
+                usage: TokenUsage {
+                    input_tokens: 100,
+                    output_tokens: 200,
+                    cache_read_input_tokens: 0,
+                    cache_creation_input_tokens: 0,
+                },
+                uuid: None, // No UUID — always included
+            },
+            ParsedMessage {
+                timestamp: 1739836801000,
+                session_id: "s1".to_string(),
+                model: "claude-opus-4-6".to_string(),
+                usage: TokenUsage {
+                    input_tokens: 100,
+                    output_tokens: 200,
+                    cache_read_input_tokens: 0,
+                    cache_creation_input_tokens: 0,
+                },
+                uuid: None, // No UUID — always included (even if same data)
+            },
+        ];
+
+        let agg = aggregate_usage(&messages);
+        let opus = agg.by_model.get("claude-opus-4-6").unwrap();
+        // Both messages counted: 200 input, 400 output
+        assert_eq!(opus.input_tokens, 200);
+        assert_eq!(opus.output_tokens, 400);
     }
 
     #[test]
