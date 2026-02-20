@@ -8,6 +8,8 @@ import { WeeklyActivityHeatmap } from "@/components/dashboard/WeeklyActivityHeat
 import { DailyTrend } from "@/components/dashboard/DailyTrend";
 import { CacheEfficiency } from "@/components/dashboard/CacheEfficiency";
 import { SessionStats } from "@/components/dashboard/SessionStats";
+import { MaxValueGauge } from "@/components/dashboard/MaxValueGauge";
+import { QuotaDashboard } from "@/components/dashboard/QuotaDashboard";
 
 const TABS = [
   { value: "overview", label: "Overview" },
@@ -67,8 +69,9 @@ export function DashboardLayout({
       </TabsContent>
 
       <TabsContent value="quota" className="flex-1 overflow-y-auto p-5">
-        <div className="flex flex-col gap-6">
-          <p className="text-muted-foreground">Quota widgets coming soon</p>
+        <div className="grid grid-cols-2 gap-4">
+          <MaxValueGauge />
+          <QuotaDashboard />
         </div>
       </TabsContent>
 
