@@ -12,6 +12,9 @@ export function useStatsUpdated() {
       queryClient.invalidateQueries({ queryKey: ["dailyStats"] });
       queryClient.invalidateQueries({ queryKey: ["cacheEfficiency"] });
       queryClient.invalidateQueries({ queryKey: ["quotaInfo"] });
+      queryClient.invalidateQueries({ queryKey: ["modelUsage"] });
+      queryClient.invalidateQueries({ queryKey: ["weeklyHeatmap"] });
+      queryClient.invalidateQueries({ queryKey: ["sessionOverview"] });
     });
 
     return () => {
