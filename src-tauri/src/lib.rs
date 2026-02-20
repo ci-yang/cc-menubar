@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
-use tauri::Manager;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
 pub mod commands;
 pub mod models;
@@ -14,6 +15,30 @@ use commands::session_parser::{aggregate_usage, parse_all_sessions, scan_all_ses
 use commands::stats::read_stats_cache;
 use commands::AppState;
 
+/// IPC command: open or focus the dashboard window (800×600, resizable).
+#[tauri::command]
+fn open_dashboard(app: tauri::AppHandle) -> Result<(), String> {
+    // Hide the popover first
+    if let Some(popover) = app.get_webview_window("main") {
+        let _ = popover.hide();
+    }
+
+    if let Some(dashboard) = app.get_webview_window("dashboard") {
+        // Dashboard exists — bring to front
+        dashboard.show().map_err(|e| e.to_string())?;
+        dashboard.set_focus().map_err(|e| e.to_string())?;
+    } else {
+        // Create new dashboard window
+        WebviewWindowBuilder::new(&app, "dashboard", WebviewUrl::App("/dashboard".into()))
+            .title("CC Menubar — Dashboard")
+            .inner_size(800.0, 600.0)
+            .resizable(true)
+            .build()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -25,26 +50,75 @@ pub fn run() {
             get_hour_heatmap,
             get_session_overview,
             get_cache_efficiency,
+            open_dashboard,
         ])
         .setup(|app| {
-            let state = app.state::<Mutex<AppState>>();
-            let mut state = state.lock().expect("Failed to lock AppState during setup");
+            // macOS: hide from Dock, pure menubar app
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             // Parse all session JSONL files (REQ-DATA-006 §3)
+            let state = app.state::<Mutex<AppState>>();
+            let mut state = state.lock().expect("Failed to lock AppState during setup");
             let paths = scan_all_sessions();
             let messages = parse_all_sessions(&paths);
             state.aggregates = aggregate_usage(&messages);
-
-            // Read stats-cache.json as supplementary data (REQ-DATA-006 §5)
             state.stats_cache = read_stats_cache().ok();
-
-            // Drop the lock before starting the watcher (it needs its own access)
             drop(state);
+
+            // Create tray icon (REQ-POPOVER-001)
+            let icon = app
+                .default_window_icon()
+                .expect("No default icon configured")
+                .clone();
+
+            let _tray = TrayIconBuilder::with_id("main-tray")
+                .icon(icon)
+                .icon_as_template(true)
+                .tooltip("CC Menubar")
+                .show_menu_on_left_click(false)
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        position,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(window) = app.get_webview_window("main") {
+                            if window.is_visible().unwrap_or(false) {
+                                let _ = window.hide();
+                            } else {
+                                // Center popover horizontally on cursor, below menubar
+                                if let Ok(win_size) = window.outer_size() {
+                                    let x =
+                                        position.x as i32 - (win_size.width as i32 / 2);
+                                    let y = position.y as i32;
+                                    let _ = window
+                                        .set_position(PhysicalPosition::new(x, y));
+                                }
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
+                        }
+                    }
+                })
+                .build(app)?;
 
             // Start file watcher in background thread (REQ-DATA-007)
             watcher::start_watcher(app.handle().clone());
 
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Hide popover on blur (REQ-POPOVER-002 §3)
+            // Only hide the "main" popover window, not the dashboard
+            if window.label() == "main" {
+                if let tauri::WindowEvent::Focused(false) = event {
+                    let _ = window.hide();
+                }
+            }
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
