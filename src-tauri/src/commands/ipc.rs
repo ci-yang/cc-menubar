@@ -726,6 +726,81 @@ mod tests {
         assert_eq!(total_tokens, 300);
     }
 
+    // --- Settings CRUD (file I/O) ---
+
+    #[test]
+    fn settings_read_returns_defaults_when_file_missing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("config.json");
+        assert!(!path.exists());
+
+        // Replicate get_settings: file missing → default
+        let config = if path.exists() {
+            let contents = std::fs::read_to_string(&path).unwrap();
+            serde_json::from_str::<SettingsConfig>(&contents).unwrap()
+        } else {
+            SettingsConfig::default()
+        };
+
+        assert_eq!(config, SettingsConfig::default());
+    }
+
+    #[test]
+    fn settings_write_and_read_roundtrip_via_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("config.json");
+
+        let original = SettingsConfig {
+            plan: crate::models::responses::PlanType::Max,
+            start_date: Some("2026-01-15".to_string()),
+            networking_enabled: true,
+        };
+
+        // Replicate save_settings: serialize + write
+        let json = serde_json::to_string_pretty(&original).unwrap();
+        std::fs::write(&path, &json).unwrap();
+
+        // Replicate get_settings: read + deserialize
+        let contents = std::fs::read_to_string(&path).unwrap();
+        let restored: SettingsConfig = serde_json::from_str(&contents).unwrap();
+
+        assert_eq!(original, restored);
+    }
+
+    #[test]
+    fn settings_write_creates_parent_dirs() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = tmp.path().join("nested").join("app");
+        let path = dir.join("config.json");
+
+        // Replicate save_settings: create_dir_all + write
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = SettingsConfig::default();
+        let json = serde_json::to_string_pretty(&config).unwrap();
+        std::fs::write(&path, &json).unwrap();
+
+        assert!(path.exists());
+        let contents = std::fs::read_to_string(&path).unwrap();
+        let restored: SettingsConfig = serde_json::from_str(&contents).unwrap();
+        assert_eq!(config, restored);
+    }
+
+    #[test]
+    fn settings_read_handles_partial_json() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("config.json");
+
+        // Only one field — serde(default) fills rest
+        std::fs::write(&path, r#"{"plan":"max"}"#).unwrap();
+
+        let contents = std::fs::read_to_string(&path).unwrap();
+        let config: SettingsConfig = serde_json::from_str(&contents).unwrap();
+
+        assert_eq!(config.plan, crate::models::responses::PlanType::Max);
+        assert_eq!(config.start_date, None);
+        assert!(!config.networking_enabled);
+    }
+
     /// Helper: replicate get_weekly_heatmap logic without Tauri State wrapper.
     fn compute_weekly_heatmap(state: &AppState) -> Vec<WeeklyHeatmapEntry> {
         let agg = &state.aggregates;
