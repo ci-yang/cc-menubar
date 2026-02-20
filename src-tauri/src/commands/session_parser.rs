@@ -3,8 +3,6 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
-use chrono::NaiveDate;
-
 use crate::models::session::{SessionRecord, TokenUsage};
 
 /// A parsed assistant message with extracted metadata for aggregation.
@@ -122,6 +120,10 @@ pub fn parse_session_file(path: &Path) -> Vec<ParsedMessage> {
         let Some(model) = msg.model else {
             continue;
         };
+        // Skip synthetic model records (internal tool-result placeholders, not real API calls)
+        if model == "<synthetic>" {
+            continue;
+        }
         let Some(usage) = msg.usage else {
             continue;
         };
@@ -215,8 +217,10 @@ fn timestamp_to_date(timestamp_ms: u64) -> String {
     let dt = chrono::DateTime::from_timestamp(secs, 0);
     match dt {
         Some(dt) => {
-            let date: NaiveDate = dt.date_naive();
-            date.format("%Y-%m-%d").to_string()
+            // Use system local timezone (matching ccusage behavior) so that
+            // "today" boundaries align with the user's wall clock.
+            let local_dt = dt.with_timezone(&chrono::Local);
+            local_dt.format("%Y-%m-%d").to_string()
         }
         None => "unknown".to_string(),
     }
@@ -351,6 +355,25 @@ mod tests {
         assert_eq!(messages[0].usage.input_tokens, 10);
         assert_eq!(messages[1].model, "claude-sonnet-4-5");
         assert_eq!(messages[1].usage.cache_read_input_tokens, 0);
+    }
+
+    #[test]
+    fn parse_session_file_skips_synthetic_model() {
+        let tmp = TempDir::new().unwrap();
+        let path = write_jsonl(
+            tmp.path(),
+            "synthetic.jsonl",
+            &[
+                r#"{"type":"assistant","timestamp":1000,"sessionId":"s1","message":{"model":"claude-opus-4-6","usage":{"input_tokens":10,"output_tokens":20}}}"#,
+                r#"{"type":"assistant","timestamp":2000,"sessionId":"s1","message":{"model":"<synthetic>","usage":{"input_tokens":500,"output_tokens":0}}}"#,
+                r#"{"type":"assistant","timestamp":3000,"sessionId":"s1","message":{"model":"claude-sonnet-4-5","usage":{"input_tokens":5,"output_tokens":15}}}"#,
+            ],
+        );
+
+        let messages = parse_session_file(&path);
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].model, "claude-opus-4-6");
+        assert_eq!(messages[1].model, "claude-sonnet-4-5");
     }
 
     #[test]
