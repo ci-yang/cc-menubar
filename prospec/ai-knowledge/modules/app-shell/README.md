@@ -6,7 +6,7 @@
 
 - Initialize Tauri application with `tauri::Builder`
 - Register `AppState` as Tauri managed state (Mutex-protected)
-- Register 7 IPC command handlers via `invoke_handler` (6 from commands + `open_dashboard`)
+- Register 10 IPC command handlers via `invoke_handler` (6 stats + 1 heatmap + 2 settings + 1 quota from commands, plus `open_dashboard`)
 - Build system tray icon with `TrayIconBuilder` (tooltip, click toggle, position calculation)
 - Manage popover window: toggle visibility, blur-to-hide, dynamic positioning
 - Manage dashboard window: create or focus 800×600 resizable window
@@ -51,7 +51,7 @@ pub mod watcher;      // File system watcher
 ```
 run() →
   1. manage(Mutex::new(AppState::new()))     // Register state with default pricing
-  2. invoke_handler([7 IPC commands])         // Register IPC endpoints
+  2. invoke_handler([11 IPC commands])         // Register IPC endpoints (10 from commands + open_dashboard)
   3. setup() →
      a. scan_all_sessions()                   // Find all .jsonl files
      b. parse_all_sessions()                  // Extract assistant messages
@@ -74,6 +74,10 @@ run() →
 | `get_hour_heatmap` | `commands::ipc` | S2 |
 | `get_session_overview` | `commands::ipc` | S2 |
 | `get_cache_efficiency` | `commands::ipc` | S2 |
+| `get_weekly_heatmap` | `commands::ipc` | S4 |
+| `get_settings` | `commands::ipc` | S4 |
+| `save_settings` | `commands::ipc` | S4 |
+| `get_quota_info` | `commands::ipc` | S4 (uses OAuth via quota_oauth) |
 | `open_dashboard` | `lib.rs` | S3 |
 
 ### Tray Icon & Window Management (lib.rs)

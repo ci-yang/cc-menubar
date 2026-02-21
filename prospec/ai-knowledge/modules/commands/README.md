@@ -1,6 +1,6 @@
 # Module: commands
 
-> Rust data processing layer — session JSONL parsing with cross-file dedup, cost calculation, stats-cache reading, and 7 Tauri IPC commands.
+> Rust data processing layer — session JSONL parsing with cross-file dedup, cost calculation, stats-cache reading, OAuth quota fetching, and 10 Tauri IPC commands.
 
 ## Responsibilities
 
@@ -12,8 +12,11 @@
 - Calculate per-message, per-day, and per-model USD cost from token usage × PricingConfig
 - Read `~/.claude/stats-cache.json` for supplementary activity statistics (hourCounts, dailyActivity)
 - Define `AppState` struct holding pre-parsed aggregates, pricing config, and optional stats cache
-- Expose 7 `#[tauri::command]` IPC endpoints for the React frontend (6 stats + 1 quota)
-- Provide quota information via `get_quota_info` command (returns unavailable for Vertex AI)
+- Expose 10 `#[tauri::command]` IPC endpoints for the React frontend (6 stats + 1 quota + 2 settings + 1 heatmap)
+- Provide quota information via `get_quota_info` command (uses OAuth usage endpoint when networking enabled)
+- Read Claude Code OAuth access token from macOS Keychain via `security` CLI and fetch subscription usage from Anthropic OAuth endpoint
+- Aggregate session data into 7-day × 6-block weekly heatmap matrix via `get_weekly_heatmap`
+- Persist and retrieve user settings (subscription plan, billing date, networking toggle) via `get_settings`/`save_settings`
 
 ## Key Files
 
@@ -25,8 +28,9 @@
 | `src-tauri/src/commands/session_parser.rs` | `scan_all_sessions()`, `parse_session_file()`, `aggregate_usage()` with messageId:requestId dedup, subagents exclusion, synthetic filter + 15 tests | 655 |
 | `src-tauri/src/commands/cost.rs` | `calculate_message_cost()`, `calculate_daily_costs()`, `calculate_model_costs()` + ccusage reference tests + 14 tests | 402 |
 | `src-tauri/src/commands/stats.rs` | `read_stats_cache()`, `read_stats_cache_from()` + 4 tests | 105 |
-| `src-tauri/src/commands/ipc.rs` | 7 `#[tauri::command]` functions + 17 integration tests | 571 |
+| `src-tauri/src/commands/ipc.rs` | 10 `#[tauri::command]` functions + 23 integration tests | 864 |
 | `src-tauri/src/commands/quota.rs` | `read_quota()` — returns unavailable for Vertex AI + 1 test | 34 |
+| `src-tauri/src/commands/quota_oauth.rs` | `fetch_usage()` — reads OAuth token from Keychain, calls Anthropic usage API, returns `QuotaInfo` + 4 tests | 192 |
 
 <!-- prospec:auto-end -->
 
@@ -86,9 +90,22 @@ Cost formula: `(input×inputPrice + output×outputPrice + cacheRead×cacheReadPr
 | `get_hour_heatmap` | `HourHeatmap` | StatsCache hourCounts |
 | `get_session_overview` | `SessionOverview` | Session aggregates (session counts) |
 | `get_cache_efficiency` | `Vec<CacheEfficiency>` | Session aggregates (by_model) |
-| `get_quota_info` | `QuotaInfo` | Quota reader (unavailable for Vertex AI) |
+| `get_weekly_heatmap` | `Vec<WeeklyHeatmapEntry>` | Session aggregates (weekday × 4h block matrix) |
+| `get_settings` | `SettingsConfig` | Local config.json in app_data_dir (defaults when missing) |
+| `save_settings(config)` | `()` | Writes SettingsConfig to app_data_dir/config.json |
+| `get_quota_info` | `QuotaInfo` | OAuth usage endpoint (when networking enabled) or unavailable |
 
 All commands accept `State<'_, Mutex<AppState>>` and return `Result<T, String>`. Empty state returns zero values, not errors.
+
+### OAuth Quota Fetcher (quota_oauth.rs)
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `fetch_usage()` | `fn() -> Result<QuotaInfo, String>` | Read OAuth token from Keychain → call `GET /api/oauth/usage` → return dynamic `Vec<QuotaSlot>` |
+| `read_oauth_token()` | `fn() -> Result<String, String>` | Execute `security find-generic-password -s "Claude Code-credentials" -a <username> -w` → parse JSON → extract `claudeAiOauth.accessToken` |
+| `format_reset(iso)` | `fn(&str) -> String` | ISO 8601 → local time `MM/DD HH:MM` |
+
+**OAuth endpoint**: `GET https://api.anthropic.com/api/oauth/usage` with `Authorization: Bearer <token>` and `anthropic-beta: oauth-2025-04-20` header. Returns `five_hour`, `seven_day`, `seven_day_sonnet`, `seven_day_opus` windows with `utilization` (0-100) and `resets_at` (ISO 8601).
 
 ## Design Decisions
 
@@ -102,12 +119,15 @@ All commands accept `State<'_, Mutex<AppState>>` and return `Result<T, String>`.
 - **Subagents directory exclusion**: `collect_jsonl_files()` skips directories named `subagents` — parent session usage already includes sub-agent token consumption
 - **Synthetic model filter**: Records with `model == "<synthetic>"` are excluded during parsing — these are Claude Code internal placeholders, not real API calls
 - **Local timezone for date boundaries**: All `timestamp_to_date()` functions use `chrono::Local` instead of UTC, ensuring daily aggregation matches the user's wall clock (aligned with ccusage behavior)
-- **Quota unavailable for Vertex AI**: Investigation (2026-02-20) found no local quota files in `~/.claude/`; Vertex AI manages quotas via GCP IAM; `read_quota()` returns `available: false` until opt-in API is implemented
+- **Quota unavailable for Vertex AI**: Investigation (2026-02-20) found no local quota files in `~/.claude/`; Vertex AI manages quotas via GCP IAM; `read_quota()` returns `available: false`
+- **OAuth via `security` CLI (not `keyring` crate)**: Claude Code's Keychain entry has an ACL allowing only its own binary; the `keyring` crate (as a different binary) is blocked; system `security` CLI has broader access
+- **Dynamic quota slots**: `QuotaInfo` uses `Vec<QuotaSlot>` instead of fixed fields, because the OAuth usage API returns variable windows (five_hour, seven_day, seven_day_sonnet, seven_day_opus — some may be null)
+- **Settings persistence via JSON**: `get_settings`/`save_settings` use `app_data_dir/config.json`; `serde(default)` handles partial/missing config gracefully; `create_dir_all` for first-run robustness
 
 ## Dependencies
 
 - **Internal**: `models::pricing` (PricingConfig, ModelPricing), `models::session` (SessionRecord, TokenUsage), `models::responses` (IPC return types), `models::stats` (StatsCache)
-- **External crates**: `serde_json` (JSONL parsing), `chrono` (timestamp→date), `dirs` (home directory), `tauri` (State, command macro), `tempfile` (dev, testing)
+- **External crates**: `serde_json` (JSONL parsing), `chrono` (timestamp→date), `dirs` (home directory), `tauri` (State, command macro), `ureq` (HTTP for OAuth API), `whoami` (username for Keychain), `tempfile` (dev, testing)
 - **Depended on by**: `lib.rs` (imports IPC commands + AppState), `watcher.rs` (imports scan/parse/aggregate + AppState)
 
 ## Tests
@@ -148,7 +168,7 @@ All commands accept `State<'_, Mutex<AppState>>` and return `Result<T, String>`.
 | `read_stats_cache_from_nonexistent_file` | Returns descriptive error |
 | `read_stats_cache_from_invalid_json` | Returns parse error message |
 | `read_real_fixture_if_available` | Parses real fixture if present |
-| **ipc.rs (17 tests)** | |
+| **ipc.rs (23 tests)** | |
 | `quick_stats_empty_state_returns_zeros` | Empty state → zero values |
 | `quick_stats_with_data_computes_total_cost` | Opus+Sonnet total cost computed |
 | `daily_stats_empty_returns_empty` | No messages → empty Vec |
@@ -163,6 +183,19 @@ All commands accept `State<'_, Mutex<AppState>>` and return `Result<T, String>`.
 | `cache_efficiency_empty_returns_empty` | No data → empty Vec |
 | `cache_efficiency_with_data_computes_ratio` | 9000/10000 = 0.9 |
 | `cache_efficiency_zero_input_returns_zero_ratio` | Division by zero handled |
-| `quota_info_returns_unavailable` | Quota returns available=false |
+| `quota_info_returns_unavailable` | Networking disabled → empty quotas |
+| `weekly_heatmap_empty_returns_empty` | No messages → empty Vec |
+| `weekly_heatmap_assigns_correct_day_and_block` | Weekday (0-6) and 4h block (0-5) correct |
+| `weekly_heatmap_aggregates_sessions_and_tokens` | Session uniqueness + token sum |
+| `weekly_heatmap_separates_different_blocks` | Different time blocks stay separate |
+| `settings_read_returns_defaults_when_file_missing` | Missing config → SettingsConfig::default() |
+| `settings_write_and_read_roundtrip_via_file` | Serialize/deserialize roundtrip |
+| `settings_write_creates_parent_dirs` | create_dir_all for first run |
+| `settings_read_handles_partial_json` | Partial JSON + serde(default) |
 | **quota.rs (1 test)** | |
 | `read_quota_returns_unavailable` | Quota returns available=false |
+| **quota_oauth.rs (4 tests)** | |
+| `format_reset_valid_iso` | ISO 8601 → local time string |
+| `format_reset_invalid_returns_dash` | Invalid date → "—" |
+| `deserialize_usage_response` | OAuth API response parsing |
+| `deserialize_builds_correct_slots` | QuotaSlot construction from parsed windows |

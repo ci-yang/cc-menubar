@@ -8,7 +8,7 @@
 - Provide pricing configuration with embedded Feb 2026 rates
 - Fuzzy-match arbitrary model ID strings to known model families
 - Define session JSONL record types for parsing assistant messages (C2 compliant: no content)
-- Define IPC response types for all 6 Tauri commands
+- Define IPC response types for all 10 Tauri commands (including dashboard-specific types)
 - Serve as the shared type foundation for all Tauri IPC commands and watcher
 
 ## Key Files
@@ -21,7 +21,7 @@
 | `src-tauri/src/models/stats.rs` | StatsCache + nested structs + 6 unit tests | 174 |
 | `src-tauri/src/models/pricing.rs` | PricingConfig + fuzzy matching + 8 unit tests (incl. sonnet-4-6) | 145 |
 | `src-tauri/src/models/session.rs` | SessionRecord (with request_id, parent_uuid, is_sidechain) + AssistantMessage (with id) + TokenUsage + flexible timestamp deserializer + 16 tests | 382 |
-| `src-tauri/src/models/responses.rs` | 7 IPC response structs (Serialize + camelCase) + 8 tests | 246 |
+| `src-tauri/src/models/responses.rs` | 10 IPC response structs + SettingsConfig + PlanType enum (Serialize + camelCase) + 15 tests | 376 |
 | `src-tauri/tests/fixtures/stats-cache.json` | Test fixture covering all struct fields | 95 |
 
 <!-- prospec:auto-end -->
@@ -91,7 +91,11 @@ All derive `Serialize + Clone` with `rename_all = "camelCase"`:
 | `HourHeatmap` | hours (Vec<u64>, 24 elements), peak_hour | `get_hour_heatmap` |
 | `SessionOverview` | total_sessions, total_messages, avg_messages_per_session, longest_session_messages | `get_session_overview` |
 | `CacheEfficiency` | model, ratio, cache_read_tokens, total_input_tokens | `get_cache_efficiency` |
-| `QuotaInfo` | available, session_pct, session_reset, week_all_pct, week_all_reset, week_sonnet_pct, week_sonnet_reset | `get_quota_info` |
+| `QuotaInfo` | available, quotas (Vec<QuotaSlot>) | `get_quota_info` |
+| `QuotaSlot` | label, pct, reset | Nested in QuotaInfo (dynamic: Session 5h, Weekly all/Sonnet/Opus) |
+| `WeeklyHeatmapEntry` | day (0-6 Mon-Sun), block (0-5 per 4h), sessions, tokens | `get_weekly_heatmap` |
+| `SettingsConfig` | plan (PlanType), start_date (Option<String>), networking_enabled (bool) | `get_settings` / `save_settings` |
+| `PlanType` (enum) | Max, Pro, Api | Used in SettingsConfig; serde lowercase serialize |
 
 ## Design Decisions
 
@@ -101,6 +105,9 @@ All derive `Serialize + Clone` with `rename_all = "camelCase"`:
 - **`costUSD` ignored**: The field is always 0 in real data; cost must be computed from tokens × pricing
 - **Custom timestamp Visitor**: Real Claude Code JSONL uses ISO 8601 strings (not numeric timestamps as some documentation suggests); `deserialize_flexible_timestamp` handles both formats to be forward-compatible
 - **No `message.content` in SessionRecord**: Constitution C2 compliance — only `usage` and `model` metadata are deserialized
+- **Dynamic QuotaInfo with Vec<QuotaSlot>**: QuotaInfo uses a dynamic `quotas: Vec<QuotaSlot>` instead of fixed fields because the OAuth usage API returns variable windows (five_hour, seven_day, seven_day_sonnet, seven_day_opus — some may be null depending on subscription tier)
+- **PlanType enum with serde lowercase**: `Max`/`Pro`/`Api` variants serialize as `"max"`/`"pro"`/`"api"` for JSON compatibility; `serde(default)` defaults to `Pro`
+- **SettingsConfig with serde(default)**: All fields optional-friendly; missing config file returns sensible defaults (Pro plan, no start date, networking off)
 - **Sub-agent tracking fields (parent_uuid, is_sidechain)**: Deserialized for future use but not currently used in filtering logic; subagent exclusion is handled at directory level in session_parser
 - **Composite dedup key via message.id + request_id**: These two fields together form the cross-file dedup key `{message.id}:{request_id}`, matching ccusage's approach; `uuid` is per-JSONL-line and unsuitable for cross-file dedup
 
@@ -142,12 +149,19 @@ All derive `Serialize + Clone` with `rename_all = "camelCase"`:
 | `deserialize_is_sidechain_field` | isSidechain: true extracted |
 | `deserialize_is_sidechain_false` | isSidechain: false extracted |
 | `deserialize_missing_is_sidechain_defaults_to_none` | Missing isSidechain → None |
-| **responses.rs (8 tests)** | |
+| **responses.rs (15 tests)** | |
 | `quick_stats_serializes_to_camel_case` | camelCase output verified |
 | `daily_stats_entry_serializes_tokens_by_model` | HashMap serialization correct |
 | `model_usage_entry_serializes_all_fields` | All 7 fields present in JSON |
 | `hour_heatmap_serializes_correctly` | 24-element array + peakHour |
 | `session_overview_serializes_correctly` | 4 fields correctly named |
 | `cache_efficiency_serializes_correctly` | ratio as float, tokens as integers |
-| `quota_info_serializes_to_camel_case` | QuotaInfo camelCase output verified |
-| `quota_info_unavailable_serializes_defaults` | Unavailable state: available=false, pct=0.0 |
+| `quota_info_serializes_with_slots` | QuotaInfo with Vec<QuotaSlot> camelCase |
+| `quota_info_unavailable_serializes_defaults` | Unavailable state: available=false, empty quotas |
+| `quota_slot_serializes_to_camel_case` | QuotaSlot label/pct/reset fields |
+| `weekly_heatmap_entry_serializes_to_camel_case` | day/block/sessions/tokens camelCase |
+| `settings_config_serializes_to_camel_case` | plan/startDate/networkingEnabled |
+| `settings_config_default_values` | Pro plan, no start_date, networking off |
+| `settings_config_roundtrip` | Serialize → deserialize equality |
+| `plan_type_serializes_lowercase` | Max→"max", Pro→"pro", Api→"api" |
+| `plan_type_deserializes_lowercase` | "max"→Max, "pro"→Pro, "api"→Api |
