@@ -194,13 +194,33 @@ pub fn get_cache_efficiency(
     Ok(result)
 }
 
-/// IPC command: Returns current quota usage information.
+/// IPC command: Returns current subscription quota usage.
 ///
-/// Returns `QuotaInfo { available: false }` when no local quota data source exists.
-/// P2: May support opt-in API-based quota fetching in the future.
+/// Reads the Claude Code OAuth token from macOS Keychain and calls
+/// GET /api/oauth/usage to get session (5h) and weekly (7d) quotas.
+/// When networking is disabled or token unavailable, returns offline stub.
 #[tauri::command]
-pub fn get_quota_info() -> Result<QuotaInfo, String> {
-    Ok(super::quota::read_quota())
+pub fn get_quota_info(app: tauri::AppHandle) -> Result<QuotaInfo, String> {
+    // Check if networking is enabled in settings
+    let config_path = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Path error: {e}"))?
+        .join("config.json");
+
+    let settings = if config_path.exists() {
+        let contents =
+            std::fs::read_to_string(&config_path).map_err(|e| format!("Read config error: {e}"))?;
+        serde_json::from_str::<SettingsConfig>(&contents).unwrap_or_default()
+    } else {
+        SettingsConfig::default()
+    };
+
+    if !settings.networking_enabled {
+        return Ok(super::quota::read_quota());
+    }
+
+    super::quota_oauth::fetch_usage()
 }
 
 /// IPC command: Returns weekly activity heatmap (7 days × 6 time blocks).
@@ -234,7 +254,9 @@ pub fn get_weekly_heatmap(
             + msg.usage.cache_read_input_tokens
             + msg.usage.cache_creation_input_tokens;
 
-        let entry = cells.entry((day, block)).or_insert_with(|| (HashSet::new(), 0));
+        let entry = cells
+            .entry((day, block))
+            .or_insert_with(|| (HashSet::new(), 0));
         if !msg.session_id.is_empty() {
             entry.0.insert(msg.session_id.clone());
         }
@@ -288,8 +310,7 @@ pub fn save_settings(config: SettingsConfig, app: tauri::AppHandle) -> Result<()
         .app_data_dir()
         .map_err(|e| format!("Failed to resolve app data dir: {}", e))?;
 
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("Failed to create app data dir: {}", e))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Failed to create app data dir: {}", e))?;
 
     let path = dir.join("config.json");
     let json = serde_json::to_string_pretty(&config)
@@ -660,9 +681,7 @@ mod tests {
     fn quota_info_returns_unavailable() {
         let quota = super::super::quota::read_quota();
         assert!(!quota.available);
-        assert_eq!(quota.session_pct, 0.0);
-        assert_eq!(quota.week_all_pct, 0.0);
-        assert_eq!(quota.week_sonnet_pct, 0.0);
+        assert!(quota.quotas.is_empty());
     }
 
     // --- WeeklyHeatmap logic ---

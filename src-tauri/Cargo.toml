@@ -19,6 +19,8 @@ serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
 notify = "8"
 dirs = "6"
+ureq = { version = "3", features = ["json"] }
+whoami = "1"
 
 [dev-dependencies]
 tempfile = "3"
