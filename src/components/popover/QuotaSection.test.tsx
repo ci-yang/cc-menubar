@@ -5,12 +5,11 @@ import type { QuotaInfo } from "@/types/stats";
 
 const mockQuota: QuotaInfo = {
   available: true,
-  sessionPct: 42,
-  sessionReset: "2h 15m",
-  weekAllPct: 85,
-  weekAllReset: "3d 12h",
-  weekSonnetPct: 96,
-  weekSonnetReset: "3d 12h",
+  quotas: [
+    { label: "Session (5h)", pct: 8, reset: "02/22 08:00" },
+    { label: "Weekly (all)", pct: 25, reset: "02/27 10:00" },
+    { label: "Weekly (Sonnet)", pct: 27, reset: "02/25 11:00" },
+  ],
 };
 
 describe("QuotaSection", () => {
@@ -21,15 +20,15 @@ describe("QuotaSection", () => {
 
   it("renders three progress bars", () => {
     render(<QuotaSection quota={mockQuota} />);
-    expect(screen.getByText("Session")).toBeInTheDocument();
-    expect(screen.getByText("All")).toBeInTheDocument();
-    expect(screen.getByText("Sonnet")).toBeInTheDocument();
+    expect(screen.getByText("Session (5h)")).toBeInTheDocument();
+    expect(screen.getByText("Weekly (all)")).toBeInTheDocument();
+    expect(screen.getByText("Weekly (Sonnet)")).toBeInTheDocument();
   });
 
   it("renders percentage values", () => {
     render(<QuotaSection quota={mockQuota} />);
-    expect(screen.getByText("42%")).toBeInTheDocument();
-    expect(screen.getByText("85%")).toBeInTheDocument();
-    expect(screen.getByText("96%")).toBeInTheDocument();
+    expect(screen.getByText("8%")).toBeInTheDocument();
+    expect(screen.getByText("25%")).toBeInTheDocument();
+    expect(screen.getByText("27%")).toBeInTheDocument();
   });
 });

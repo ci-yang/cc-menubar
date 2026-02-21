@@ -11,21 +11,14 @@ export function QuotaSection({ quota }: QuotaSectionProps) {
       {/* Section title: 12px, 600 weight, muted */}
       <span className="text-xs font-semibold text-muted-foreground">QUOTA</span>
 
-      <QuotaBarRow
-        label="Session"
-        pct={quota.sessionPct}
-        reset={quota.sessionReset}
-      />
-      <QuotaBarRow
-        label="All"
-        pct={quota.weekAllPct}
-        reset={quota.weekAllReset}
-      />
-      <QuotaBarRow
-        label="Sonnet"
-        pct={quota.weekSonnetPct}
-        reset={quota.weekSonnetReset}
-      />
+      {quota.quotas.map((slot) => (
+        <QuotaBarRow
+          key={slot.label}
+          label={slot.label}
+          pct={slot.pct}
+          reset={slot.reset}
+        />
+      ))}
     </div>
   );
 }
