@@ -46,10 +46,10 @@
   /* Quota threshold: amber warning */
   --warning: oklch(0.769 0.188 70.08);
 
-  /* Model colors */
-  --color-opus: oklch(0.606 0.25 292.717);
-  --color-sonnet: oklch(0.623 0.214 259.815);
-  --color-haiku: oklch(0.696 0.17 162.48);
+  /* Model colors (base variables — use --color-opus etc. via @theme inline) */
+  --opus: oklch(0.606 0.25 292.717);
+  --sonnet: oklch(0.623 0.214 259.815);
+  --haiku: oklch(0.696 0.17 162.48);
 
   /* Gauge zones (MaxValueGauge: ROI arc segments) */
   --gauge-red: oklch(0.577 0.245 27.325);
@@ -108,9 +108,9 @@
   --warning: oklch(0.828 0.189 84.429);
 
   /* Model colors (lighter for dark mode) */
-  --color-opus: oklch(0.702 0.183 293.541);
-  --color-sonnet: oklch(0.718 0.165 254.624);
-  --color-haiku: oklch(0.765 0.177 163.223);
+  --opus: oklch(0.702 0.183 293.541);
+  --sonnet: oklch(0.718 0.165 254.624);
+  --haiku: oklch(0.765 0.177 163.223);
 
   /* Gauge zones (lighter for dark mode) */
   --gauge-red: oklch(0.637 0.237 25.331);
@@ -168,6 +168,9 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-opus: var(--opus);
+  --color-sonnet: var(--sonnet);
+  --color-haiku: var(--haiku);
   --color-warning: var(--warning);
   --color-gauge-red: var(--gauge-red);
   --color-gauge-yellow: var(--gauge-yellow);

@@ -26,9 +26,9 @@ const MODEL_COLORS: Record<string, string> = {
 };
 
 const chartConfig = {
-  opus: { label: "Opus", color: "var(--color-opus)" },
-  sonnet: { label: "Sonnet", color: "var(--color-sonnet)" },
-  haiku: { label: "Haiku", color: "var(--color-haiku)" },
+  opus: { label: "Opus", color: "var(--opus)" },
+  sonnet: { label: "Sonnet", color: "var(--sonnet)" },
+  haiku: { label: "Haiku", color: "var(--haiku)" },
 } satisfies ChartConfig;
 
 function modelFamily(name: string): string {
