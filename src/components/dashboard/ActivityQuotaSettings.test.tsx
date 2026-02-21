@@ -182,14 +182,14 @@ describe("Quota Tab Widgets", () => {
   // --- QuotaDashboard ---
   describe("QuotaDashboard", () => {
     it("renders unavailable state when quota not available", () => {
-      mockUseQuotaInfo.mockReturnValue(queryResult({ data: { available: false } }));
+      mockUseQuotaInfo.mockReturnValue(queryResult({ data: { available: false, quotas: [] } }));
       mockUseSettings.mockReturnValue(queryResult({ data: { plan: "pro" } }));
       render(<QuotaDashboard />);
       expect(screen.getByText("Quota data is currently unavailable.")).toBeInTheDocument();
     });
 
     it("renders not-configured state when no settings", () => {
-      mockUseQuotaInfo.mockReturnValue(queryResult({ data: { available: true } }));
+      mockUseQuotaInfo.mockReturnValue(queryResult({ data: { available: true, quotas: [] } }));
       mockUseSettings.mockReturnValue(queryResult({ data: undefined }));
       render(<QuotaDashboard />);
       expect(screen.getByText("Quota tracking is not configured yet.")).toBeInTheDocument();
@@ -220,7 +220,7 @@ describe("Settings Tab Widget", () => {
       render(<SettingsPage />);
       expect(screen.getByText("Subscription Plan")).toBeInTheDocument();
       expect(screen.getByText("Networking")).toBeInTheDocument();
-      expect(screen.getByText("API Key")).toBeInTheDocument();
+      expect(screen.queryByText("API Key")).not.toBeInTheDocument();
       expect(screen.getByText("Pricing Table")).toBeInTheDocument();
       // Plan options
       expect(screen.getByText("Max")).toBeInTheDocument();

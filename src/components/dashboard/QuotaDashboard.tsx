@@ -28,33 +28,19 @@ function getQuotaColor(pct: number): string {
 }
 
 export function QuotaDashboard() {
-  const { data: quota, isLoading: quotaLoading } = useQuotaInfo();
+  const { data: quota, isLoading: quotaLoading, isError, error } = useQuotaInfo();
   const { data: settings, isLoading: settingsLoading } = useSettings();
 
   const isLoading = quotaLoading || settingsLoading;
 
   const rings: QuotaRingData[] = useMemo(() => {
     if (!quota) return [];
-    return [
-      {
-        label: "Session",
-        pct: quota.sessionPct,
-        reset: quota.sessionReset,
-        color: getQuotaColor(quota.sessionPct),
-      },
-      {
-        label: "Week (All)",
-        pct: quota.weekAllPct,
-        reset: quota.weekAllReset,
-        color: getQuotaColor(quota.weekAllPct),
-      },
-      {
-        label: "Week (Sonnet)",
-        pct: quota.weekSonnetPct,
-        reset: quota.weekSonnetReset,
-        color: getQuotaColor(quota.weekSonnetPct),
-      },
-    ];
+    return quota.quotas.map((slot) => ({
+      label: slot.label,
+      pct: slot.pct,
+      reset: slot.reset,
+      color: getQuotaColor(slot.pct),
+    }));
   }, [quota]);
 
   // Not configured: no plan selected in settings
@@ -62,9 +48,9 @@ export function QuotaDashboard() {
     return <NotConfiguredState />;
   }
 
-  // Quota data unavailable
-  if (!isLoading && quota && !quota.available) {
-    return <UnavailableState />;
+  // Error fetching quota (OAuth token missing, network error, etc.)
+  if (!isLoading && (isError || !quota || !quota.available)) {
+    return <UnavailableState error={isError ? String(error) : undefined} />;
   }
 
   return (
@@ -159,7 +145,7 @@ function NotConfiguredState() {
   );
 }
 
-function UnavailableState() {
+function UnavailableState({ error }: { error?: string }) {
   return (
     <Card>
       <CardHeader className="pb-2">
@@ -170,9 +156,11 @@ function UnavailableState() {
           Quota data is currently unavailable.
         </p>
         <p className="text-xs text-muted-foreground">
-          Pro/Max session quotas are not exposed via public API.
-          Usage data will update when available.
+          Enable networking in Settings and ensure you are logged into Claude Code.
         </p>
+        {error && (
+          <p className="text-xs text-destructive max-w-sm text-center">{error}</p>
+        )}
       </CardContent>
     </Card>
   );

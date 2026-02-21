@@ -40,7 +40,6 @@ export function SettingsPage() {
   const [plan, setPlan] = useState<PlanType>("pro");
   const [startDate, setStartDate] = useState("");
   const [networkingEnabled, setNetworkingEnabled] = useState(false);
-  const [apiKey, setApiKey] = useState("");
 
   // Sync local state from server data
   useEffect(() => {
@@ -143,7 +142,7 @@ export function SettingsPage() {
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-medium">Networking</CardTitle>
           <CardDescription>
-            Enable network access for real-time quota checks
+            Enable network access for real-time quota checks via Claude Code OAuth
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -157,29 +156,6 @@ export function SettingsPage() {
               {networkingEnabled ? "Online" : "Offline"}
             </Label>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* API Key */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium">API Key</CardTitle>
-          <CardDescription>
-            Used for real-time quota API checks (requires networking)
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Input
-            type="password"
-            placeholder="sk-ant-..."
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            className="font-mono text-xs"
-            disabled={!networkingEnabled}
-          />
-          <p className="mt-2 text-xs text-muted-foreground">
-            Keychain storage coming soon. Key is not persisted yet.
-          </p>
         </CardContent>
       </Card>
 
