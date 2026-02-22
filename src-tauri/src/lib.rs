@@ -115,16 +115,6 @@ pub fn run() {
                                 }
                                 let _ = window.show();
                                 let _ = window.set_focus();
-                                // Elevate window above fullscreen apps
-                                #[cfg(target_os = "macos")]
-                                {
-                                    let _ = window.with_webview(|webview| unsafe {
-                                        let ns_window: &objc2_app_kit::NSWindow =
-                                            &*webview.ns_window().cast();
-                                        // kCGPopUpMenuWindowLevel = 101
-                                        ns_window.setLevel(101);
-                                    });
-                                }
                             }
                         }
                     }
