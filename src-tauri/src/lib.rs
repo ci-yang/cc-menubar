@@ -78,10 +78,9 @@ pub fn run() {
             drop(state);
 
             // Create tray icon (REQ-POPOVER-001)
-            let icon = app
-                .default_window_icon()
-                .expect("No default icon configured")
-                .clone();
+            let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-icon.png"))
+                .expect("Failed to load tray icon")
+                .to_owned();
 
             let _tray = TrayIconBuilder::with_id("main-tray")
                 .icon(icon)
