@@ -6,6 +6,9 @@ node_modules
 src-tauri/target/
 dist/
 
+# NanoBanana generated images
+nanobanana-output/
+
 # Ralph SDD runtime artifacts
 .ralph/ralph-sdd.log
 .ralph/status.json
