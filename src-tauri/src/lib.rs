@@ -30,6 +30,10 @@ fn open_dashboard(app: tauri::AppHandle) -> Result<(), String> {
         let _ = popover.hide();
     }
 
+    // Show app in Dock when dashboard is open
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+
     if let Some(dashboard) = app.get_webview_window("dashboard") {
         // Dashboard exists — bring to front
         dashboard.show().map_err(|e| e.to_string())?;
@@ -111,6 +115,16 @@ pub fn run() {
                                 }
                                 let _ = window.show();
                                 let _ = window.set_focus();
+                                // Elevate window above fullscreen apps
+                                #[cfg(target_os = "macos")]
+                                {
+                                    let _ = window.with_webview(|webview| unsafe {
+                                        let ns_window: &objc2_app_kit::NSWindow =
+                                            &*webview.ns_window().cast();
+                                        // kCGPopUpMenuWindowLevel = 101
+                                        ns_window.setLevel(101);
+                                    });
+                                }
                             }
                         }
                     }
@@ -128,6 +142,15 @@ pub fn run() {
             if window.label() == "main" {
                 if let tauri::WindowEvent::Focused(false) = event {
                     let _ = window.hide();
+                }
+            }
+            // Hide from Dock when dashboard is closed
+            if window.label() == "dashboard" {
+                if let tauri::WindowEvent::Destroyed = event {
+                    #[cfg(target_os = "macos")]
+                    let _ = window
+                        .app_handle()
+                        .set_activation_policy(tauri::ActivationPolicy::Accessory);
                 }
             }
         })

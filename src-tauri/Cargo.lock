@@ -265,6 +265,7 @@ dependencies = [
  "chrono",
  "dirs",
  "notify",
+ "objc2-app-kit",
  "serde",
  "serde_json",
  "tauri",
