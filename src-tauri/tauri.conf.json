@@ -11,6 +11,7 @@
   },
   "app": {
     "withGlobalTauri": true,
+    "macOSPrivateApi": true,
     "windows": [
       {
         "label": "main",
@@ -18,13 +19,11 @@
         "width": 480,
         "height": 440,
         "decorations": false,
-        "alwaysOnTop": true,
         "skipTaskbar": true,
         "visible": false,
         "focus": false,
         "resizable": false,
-        "shadow": true,
-        "visibleOnAllWorkspaces": true
+        "shadow": true
       }
     ],
     "security": {

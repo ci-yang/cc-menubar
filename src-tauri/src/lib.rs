@@ -2,6 +2,7 @@ use std::sync::Mutex;
 
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+use tauri_nspanel::ManagerExt;
 
 /// Calculate popover position: horizontally centered on cursor x, directly below cursor y.
 pub fn calc_popover_position(cursor_x: f64, cursor_y: f64, win_width: u32) -> (i32, i32) {
@@ -12,6 +13,7 @@ pub fn calc_popover_position(cursor_x: f64, cursor_y: f64, win_width: u32) -> (i
 
 pub mod commands;
 pub mod models;
+pub mod panel;
 pub mod watcher;
 
 use commands::ipc::{
@@ -25,9 +27,9 @@ use commands::AppState;
 /// IPC command: open or focus the dashboard window (800×600, resizable).
 #[tauri::command]
 fn open_dashboard(app: tauri::AppHandle) -> Result<(), String> {
-    // Hide the popover first
-    if let Some(popover) = app.get_webview_window("main") {
-        let _ = popover.hide();
+    // Hide the popover panel first
+    if let Ok(panel) = app.get_webview_panel("main") {
+        panel.hide();
     }
 
     // Show app in Dock when dashboard is open
@@ -53,6 +55,7 @@ fn open_dashboard(app: tauri::AppHandle) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_nspanel::init())
         .manage(Mutex::new(AppState::new()))
         .invoke_handler(tauri::generate_handler![
             get_quick_stats,
@@ -71,6 +74,9 @@ pub fn run() {
             // macOS: hide from Dock, pure menubar app
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            // Convert main window to NSPanel for fullscreen support
+            panel::init_menubar_panel(app.handle());
 
             // Parse all session JSONL files (REQ-DATA-006 §3)
             let state = app.state::<Mutex<AppState>>();
@@ -100,21 +106,28 @@ pub fn run() {
                     } = event
                     {
                         let app = tray.app_handle();
-                        if let Some(window) = app.get_webview_window("main") {
-                            if window.is_visible().unwrap_or(false) {
-                                let _ = window.hide();
+                        if let Ok(panel) = app.get_webview_panel("main") {
+                            if panel.is_visible() {
+                                panel.hide();
                             } else {
-                                // Center popover horizontally on cursor, below menubar
-                                if let Ok(win_size) = window.outer_size() {
-                                    let (x, y) = calc_popover_position(
-                                        position.x,
-                                        position.y,
-                                        win_size.width,
-                                    );
-                                    let _ = window.set_position(PhysicalPosition::new(x, y));
+                                // Position via WebviewWindow (same underlying NSWindow)
+                                if let Some(window) = app.get_webview_window("main") {
+                                    if let Ok(win_size) = window.outer_size() {
+                                        let scale = window.scale_factor().unwrap_or(2.0);
+                                        let (x, _) = calc_popover_position(
+                                            position.x,
+                                            position.y,
+                                            win_size.width,
+                                        );
+                                        // Place popover directly below menubar
+                                        let y = panel::menubar_height_px(scale);
+                                        let _ = window.set_position(PhysicalPosition::new(x, y));
+                                    }
                                 }
-                                let _ = window.show();
-                                let _ = window.set_focus();
+                                // order_front_regardless works even when app isn't active
+                                // (e.g., fullscreen space owned by another app)
+                                panel.order_front_regardless();
+                                panel.make_key_window();
                             }
                         }
                     }
@@ -127,13 +140,7 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Hide popover on blur (REQ-POPOVER-002 §3)
-            // Only hide the "main" popover window, not the dashboard
-            if window.label() == "main" {
-                if let tauri::WindowEvent::Focused(false) = event {
-                    let _ = window.hide();
-                }
-            }
+            // Note: "main" blur-to-hide is handled by NSPanel's window_did_resign_key event
             // Hide from Dock when dashboard is closed
             if window.label() == "dashboard" {
                 if let tauri::WindowEvent::Destroyed = event {
